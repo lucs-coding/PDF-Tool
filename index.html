@@ -121,7 +121,7 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 <h3>Oder direkt mit einer Aufgabe starten</h3>
 <div class="tiles">
 <button class="tile" data-task="redact"><div class="i">▮</div><div><b>Schwärzen</b><span>Namen, IBAN, Adressen finden und dauerhaft schwärzen</span></div></button>
-<button class="tile" data-task="text"><div class="i">✎</div><div><b>Text für KI-Agenten</b><span>PDF als kompakte .md / .txt speichern, Scans per OCR</span></div></button>
+<button class="tile" data-task="text"><div class="i">✎</div><div><b>Text für Agenten (.md)</b><span>Wissensdatei mit Seitenmarken für KI-Agenten, Scans per OCR</span></div></button>
 <button class="tile" data-task="merge"><div class="i">⧉</div><div><b>Mietvertrag + Nachträge<span class="new">NEU</span></b><span>Pro Mieter zusammenführen</span></div></button>
 <button class="tile" data-task="ocr"><div class="i">◎</div><div><b>Scans durchsuchbar machen</b><span>OCR für eine PDF oder einen ganzen Stapel</span></div></button>
 <button class="tile" data-task="pages"><div class="i">⇅</div><div><b>Seiten ordnen &amp; aufteilen</b><span>Drehen, sortieren, löschen, in Teil-PDFs splitten</span></div></button>
@@ -171,7 +171,7 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 </div>
 <div class="tabpane" data-pane="save" hidden>
 <div class="lbl" style="margin-top:16px">Was möchtest du speichern?</div>
-<div class="choices"><label class="choice"><input type="radio" name="saveKind" value="pdf" checked><div><b>PDF</b><span>geschwärzt, auf Wunsch durchsuchbar</span></div></label><label class="choice"><input type="radio" name="saveKind" value="text"><div><b>Text für KI-Agenten</b><span>.md oder .txt · meist nur wenige KB</span></div></label></div>
+<div class="choices"><label class="choice"><input type="radio" name="saveKind" value="pdf" checked><div><b>PDF</b><span>geschwärzt, auf Wunsch durchsuchbar</span></div></label><label class="choice"><input type="radio" name="saveKind" value="text"><div><b>Text für Agenten (.md)</b><span>Wissensdatei mit Seitenmarken · meist nur wenige KB</span></div></label></div>
 <div id="savePdf">
 <div class="field"><label for="sizeProfile">Dateigröße / Qualität</label><select id="sizeProfile"><option value="lossless">Verlustfrei · Originalbilder und Vektoren erhalten</option><option value="standard" selected>Standard · 200 dpi · PNG</option><option value="compact">Kompakt · 150 dpi · JPEG</option><option value="small">Klein · 100 dpi · Graustufen / JPEG</option></select></div>
 <div class="field"><label for="exportMode">PDF-Ausgabe</label><select id="exportMode"><option value="ocr" selected>Durchsuchbare PDF · OCR nach Schwärzung</option><option value="image">Bild-PDF · ohne Textschicht</option></select></div>
@@ -180,10 +180,11 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 <details><summary>Hinweise zur Ausgabe</summary><small>Neue PDF mit dauerhaft schwarzen Bereichen; Metadaten und Anhänge werden entfernt. Verlustfrei erhält Originalbilder und Vektorlogos außerhalb bearbeiteter Stellen, weist aber Formulare / Anmerkungen ab. Standard, Kompakt und Klein erstellen neue Seitenbilder und können Qualität verlieren. Bei durchsuchbarer Ausgabe wird nur das bereits geschwärzte Bild erkannt. Gemischte Seiten mit nur teilweise vorhandenem Text bei Bedarf ohne „Textseiten erhalten“ neu erkennen. Digitale Signaturen und interaktive Felder werden nicht übernommen.</small></details>
 </div>
 <div id="saveText" hidden>
-<div class="field"><label for="textFormat">Textformat</label><select id="textFormat"><option value="md" selected>Markdown (.md)</option><option value="txt">Reiner Text (.txt)</option></select></div>
-<label class="check"><input id="textMarkers" type="checkbox" checked> Seitenmarken [Seite N] einfügen</label>
-<button id="textExport" class="primary wide big" disabled>Als Text speichern</button>
-<small id="textState">Scan-Seiten werden automatisch per OCR erkannt (Qualität aus dem Reiter OCR). Kopf-/Fußzeilen und Seitenzahlen werden entfernt, Schwärzungen erscheinen als [geschwärzt]. OCR-Text stichprobenartig prüfen.</small>
+<div class="field"><label for="textTitle">Titel</label><input id="textTitle" type="text" maxlength="200" placeholder="Standard: Dateiname ohne .pdf"></div>
+<div class="field"><label for="textCode">Dokumentkürzel</label><input id="textCode" type="text" maxlength="20" value="MV" placeholder="MV, NT1, NT2 …"><small>Steht in jeder Seitenmarke, z. B. <code style="white-space:nowrap">--- MV Seite 13 ---</code>, damit Agenten mit Paragraf und Seite zitieren können.</small></div>
+<small>max. 150.000 Zeichen je Datei – wird automatisch geteilt</small>
+<button id="textExport" class="primary wide big" disabled>Text für Agenten speichern (.md)</button>
+<small id="textState">Aktueller Stand mit OCR, Schwärzungen und Textkorrekturen. Scan-Seiten werden automatisch erkannt (Qualität aus dem Reiter OCR). Kopf-/Fußzeilen und Seitenzahlen werden entfernt, Schwärzungen erscheinen als [geschwärzt]. Geänderte Seiten müssen freigegeben sein.</small>
 </div>
 <label class="check" style="margin-top:18px"><input id="requireReview" type="checkbox" checked> Geänderte Seiten vor dem Speichern freigeben</label>
 </div>
@@ -199,17 +200,21 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 <div id="tenantProgress" role="status" aria-live="polite" style="white-space:pre-wrap;margin-top:14px;font-size:14px"></div>
 <div class="tableWrap" style="margin-top:8px"><table><thead><tr><th>Mieter / Gruppe</th><th>Nr.</th><th>Datei</th><th>Ordner</th><th>Status</th></tr></thead><tbody id="tenantRows"></tbody></table></div>
 <div class="btnrow"><button id="tenantRun" class="primary big">Pro Mieter als Text zusammenführen (ZIP)</button><button id="tenantClear">Liste leeren</button></div>
-<small>Gruppe und Reihenfolge lassen sich in der Tabelle ändern. Textformat und Seitenmarken wie unter Bearbeiten → Speichern → Text für KI-Agenten. Die ZIP enthält eine Datei pro Mieter und „_Übersicht“ mit Seiten, OCR-Seiten und Fehlern. Bei OCR-Seiten Beträge, Daten und Namen im Original prüfen.</small></details>
+<small>Gruppe und Reihenfolge lassen sich in der Tabelle ändern. Jede Datei bekommt ein Kürzel nach ihrer Nummer (1 = MV, 2 = NT1, 3 = NT2 …) für die Seitenmarken „--- NT1 Seite 3 ---“. Die ZIP enthält eine .md pro Mieter (über 140.000 Zeichen automatisch in Teile geteilt) und „_Übersicht“ mit Seiten, OCR-Seiten und Fehlern. Bei OCR-Seiten Beträge, Daten und Namen im Original prüfen.</small></details>
 <div class="card"><h3 style="margin-top:0">Mehrere PDFs zu einer PDF zusammenführen</h3><p class="muted">Nimmt alle Dateien aus dem Stapel in der dortigen Reihenfolge und öffnet das Ergebnis im Editor. <span id="mergeCount"></span></p><div class="btnrow"><button id="mergeQueue" class="primary big">Stapel-Dateien zusammenführen</button><button data-goto="batch">Dateien zum Stapel hinzufügen</button></div></div>
 </div></main>
 
 <main id="view-batch" class="view" hidden><div class="page" id="batchPanel">
 <div id="batchDrop" class="drop row"><div class="ic" aria-hidden="true">⬇</div><div><h2>PDFs für den Stapel hineinziehen</h2><p>bis 20 Dateien · zusammen max. 500 MB</p></div><label class="file big">Dateien wählen …<input id="batchFiles" type="file" accept="application/pdf,.pdf" multiple hidden></label></div>
-<div class="card"><div class="tableWrap"><table><thead><tr><th>Datei</th><th>Status</th><th>Seiten</th><th>OCR / erhalten</th><th>Ohne Text</th><th>Ausgabe</th><th>Aktion</th></tr></thead><tbody id="batchRows"></tbody></table></div><div id="batchProgress" role="status" aria-live="polite"></div></div>
+<div class="card"><div class="tableWrap"><table><thead><tr><th>Datei</th><th>Kürzel</th><th>Status</th><th>Seiten</th><th>OCR / erhalten</th><th>Ohne Text</th><th>Ausgabe</th><th>Text (.md)</th><th>Aktion</th></tr></thead><tbody id="batchRows"></tbody></table></div><div id="batchProgress" role="status" aria-live="polite"></div></div>
 <div class="card"><h3 style="margin-top:0">Was soll mit allen Dateien passieren?</h3>
 <div class="grid3"><label>Qualität<select id="batchDpi"><option value="150">150 dpi</option><option value="200" selected>200 dpi</option><option value="300">300 dpi</option></select></label><label>Ausgabe<select id="batchProfile"><option value="lossless">Verlustfrei · Originalbilder / Logos erhalten</option><option value="standard">Standard · 200 dpi PNG</option><option value="compact">Kompakt · 150 dpi JPEG</option><option value="small">Klein · 100 dpi Grau</option></select></label></div>
 <label class="check"><input id="batchSkip" type="checkbox" checked> Vorhandene Textseiten unverändert erhalten</label>
-<div class="btnrow"><button id="batchRun" class="primary big">OCR-Stapel starten / fortsetzen</button><button id="batchText" class="big">Alle als Text für KI (ZIP)</button><button id="batchZip">Ergebnisse + Bericht als ZIP</button></div>
+<label class="check"><input id="batchMd" type="checkbox" checked> Zusätzlich Text für Agenten (.md) je Datei – im ZIP „Ergebnisse + Bericht“</label>
+<label class="check"><input id="batchMdMerge" type="checkbox"> Alle Dateien des Stapels in eine .md (Reihenfolge wie in der Liste)</label>
+<div class="field"><label for="batchMdTitle">Titel der gemeinsamen .md</label><input id="batchMdTitle" type="text" maxlength="200" placeholder="z. B. Mieter Müller · Mietvertrag mit Nachträgen"></div>
+<small>Kürzel je Datei in der Tabelle (Vorschlag: MV, NT1, NT2 …). Max. 150.000 Zeichen je Datei – wird automatisch geteilt.</small>
+<div class="btnrow"><button id="batchRun" class="primary big">OCR-Stapel starten / fortsetzen</button><button id="batchZip">Ergebnisse + Bericht als ZIP</button></div>
 <details><summary>Mit gemeinsamer Schwärzungsliste</summary><label for="batchTerms" class="lbl">Ein Begriff pro Zeile</label><textarea id="batchTerms" placeholder="Namen, Firmen oder Kontonummern"></textarea><small>Zuerst Treffer vorbereiten, dann jede Datei über „Prüfen / bearbeiten“ freigeben. Vorschläge werden nicht automatisch geschwärzt.</small><div class="btnrow"><button id="batchPrepare" class="primary">Treffer vorbereiten</button></div>
 <details><summary>Vorschläge aus der Stapelprüfung</summary><div id="batchSuggestions"></div><button id="batchAdopt">Ausgewählte Vorschläge übernehmen</button></details></details>
 <details><summary>Weitere Aktionen</summary><div class="btnrow" style="margin-top:0"><button id="batchRetry">Fehlgeschlagene wiederholen</button><button id="batchAgain">Alle neu verarbeiten</button><button id="batchStop" disabled>Nach aktueller Datei stoppen</button><button id="batchClear">Stapel leeren / temporäre Ausgaben löschen</button></div></details>

@@ -20,7 +20,7 @@ function workflowControls(){
  $('reviewSummary').textContent=count?`${approvedPages().length} / ${changedPages().length} geänderte Seiten freigegeben · Seite ${page+1}: ${reviewed[page]===pageFingerprint(page)?'geprüft':'noch nicht geprüft'}`:'Keine Datei geöffnet';
  if(count&&!pagePlan.length)pagePlan=Array.from({length:count},(_,i)=>({page:i,rotation:0}));
  renderPagePlan();
- for(let id of ['batchPrepare','batchRun','batchRetry','batchAgain','batchZip','batchClear','mergeQueue','batchFiles','batchTerms','batchDpi','batchProfile','batchSkip','batchAdopt','loadPreset','savePreset','deletePreset','batchText','textFormat','textMarkers','tenantRun','tenantClear','tenantFolder','tenantFiles','tenantGrouping','tenantDpi'])$(id).disabled=busy;
+ for(let id of ['batchPrepare','batchRun','batchRetry','batchAgain','batchZip','batchClear','mergeQueue','batchFiles','batchTerms','batchDpi','batchProfile','batchSkip','batchAdopt','loadPreset','savePreset','deletePreset','textTitle','textCode','batchMd','batchMdMerge','batchMdTitle','tenantRun','tenantClear','tenantFolder','tenantFiles','tenantGrouping','tenantDpi'])$(id).disabled=busy;
  $('textExport').disabled=busy||!count;
  $('batchStop').disabled=!batchRunning;
  for(let button of $('batchRows').querySelectorAll('button'))button.disabled=busy;
@@ -69,7 +69,7 @@ function queueFiles(files){
  if(batchQueue.length+files.length>20)throw Error('Maximal 20 PDFs pro Stapel.');
  if(batchQueue.reduce((n,e)=>n+e.file.size,0)+files.reduce((n,f)=>n+f.size,0)>500*1024*1024)throw Error('Maximal 500 MB pro Stapel.');
  for(let file of files){if(file.size>150*1024*1024||(!/\.pdf$/i.test(file.name)&&file.type!=='application/pdf'))throw Error('Nur PDFs bis 150 MB pro Datei.');}
- for(let file of files)batchQueue.push({id:String(++queueSequence),file,status:'Wartet',pages:0,marks:{},edits:{},approvals:{},suggestions:[],preparedTerms:null,report:null,error:''});
+ for(let file of files)batchQueue.push({id:String(++queueSequence),code:batchQueue.length?`NT${batchQueue.length}`:'MV',file,status:'Wartet',pages:0,marks:{},edits:{},approvals:{},suggestions:[],preparedTerms:null,report:null,error:''});
  showView('batch');renderBatch();$('batchProgress').textContent=`${batchQueue.length} PDFs im Stapel. OCR-Stapel starten oder mit Suchliste zuerst Treffer vorbereiten.`;
 }
 function handleFiles(files,asBatch=false){try{if(asBatch||files.length>1)queueFiles(files);else run(()=>loadFile(files[0]))}catch(e){status(e.message);$('batchProgress').textContent=e.message}}
@@ -78,11 +78,11 @@ $('fileAgain').onchange=()=>{let files=[...$('fileAgain').files];$('fileAgain').
 $('batchFiles').onchange=()=>{handleFiles([...$('batchFiles').files],true);$('batchFiles').value=''};
 window.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drop-active');if(busy)return;handleFiles([...e.dataTransfer.files],!!e.target.closest('#batchPanel'))});
 // Replace the original one-file drop callback to avoid processing twice.
-function batchOptions(){return {profile:$('batchProfile').value,dpi:Number($('batchDpi').value),skip_existing:$('batchSkip').checked,terms:[...new Set($('batchTerms').value.split('\n').map(t=>t.trim()).filter(Boolean))]}}
+function batchOptions(){return {markdown:$('batchMd').checked,merge_markdown:$('batchMdMerge').checked,merge_title:$('batchMdTitle').value.trim(),profile:$('batchProfile').value,dpi:Number($('batchDpi').value),skip_existing:$('batchSkip').checked,terms:[...new Set($('batchTerms').value.split('\n').map(t=>t.trim()).filter(Boolean))]}}
 function batchPath(path,extra={}){return path+'?'+new URLSearchParams({session:batchSession,...extra})}
 function renderBatch(){
  $('batchRows').replaceChildren();
- for(let entry of batchQueue){let row=document.createElement('tr'),r=entry.report||{},values=[entry.file.name,entry.error?`${entry.status}: ${entry.error}`:entry.status,entry.pages||'–',`${r.ocr_pages||0} / ${r.preserved_pages||0}`,(r.no_text_pages||[]).join(', ')||'–',r.output_bytes?`${(r.output_bytes/1024/1024).toFixed(2)} MB (${Math.abs(Math.round((1-r.output_bytes/entry.file.size)*100))} % ${r.output_bytes<=entry.file.size?'kleiner':'größer'})`:'–'];for(let value of values){let cell=document.createElement('td');cell.textContent=value;row.append(cell)}let action=document.createElement('td'),button=document.createElement('button');button.textContent='Prüfen / bearbeiten';button.disabled=busy;button.onclick=()=>run(()=>openBatchReview(entry));action.append(button);row.append(action);$('batchRows').append(row)}
+ for(let entry of batchQueue){let row=document.createElement('tr'),r=entry.report||{},values=[entry.file.name,entry.error?`${entry.status}: ${entry.error}`:entry.status,entry.pages||'–',`${r.ocr_pages||0} / ${r.preserved_pages||0}`,(r.no_text_pages||[]).join(', ')||'–',r.output_bytes?`${(r.output_bytes/1024/1024).toFixed(2)} MB (${Math.abs(Math.round((1-r.output_bytes/entry.file.size)*100))} % ${r.output_bytes<=entry.file.size?'kleiner':'größer'})`:'–'];values.splice(7,0,r.md_teile?`${r.md_zeichen.toLocaleString('de-DE')} Zeichen · ${r.md_teile} ${r.md_teile===1?'Teil':'Teile'}`:'–');for(let [i,value] of values.entries()){let cell=document.createElement('td');cell.textContent=value;row.append(cell);if(i===0){let codeCell=document.createElement('td'),input=document.createElement('input');input.type='text';input.maxLength=20;input.value=entry.code;input.style.width='70px';input.disabled=busy;input.setAttribute('aria-label',`Kürzel für ${entry.file.name}`);input.onchange=()=>{entry.code=input.value.trim()||entry.code;input.value=entry.code};codeCell.append(input);row.append(codeCell)}}let action=document.createElement('td'),button=document.createElement('button');button.textContent='Prüfen / bearbeiten';button.disabled=busy;button.onclick=()=>run(()=>openBatchReview(entry));action.append(button);row.append(action);$('batchRows').append(row)}
  renderBatchSuggestions();
 }
 function renderBatchSuggestions(){
@@ -114,7 +114,7 @@ async function processBatch(mode,retryOnly=false){
    entry.error='';entry.status=mode==='analyse'?'Treffer werden gesucht':'OCR läuft';renderBatch();
    try{
     let meta=await(await api(batchPath('/batch/load',{id:entry.id,name:entry.file.name}),entry.file,true)).json();entry.pages=meta.pages;
-    await api(batchPath('/batch/prepare'),{mode,marks:mode==='export'?entry.marks:{},edits:mode==='export'?entry.edits:{},reviewed_pages:Object.keys(entry.approvals).map(Number)});
+    await api(batchPath('/batch/prepare'),{mode,marks:mode==='export'?entry.marks:{},edits:mode==='export'?entry.edits:{},reviewed_pages:Object.keys(entry.approvals).map(Number),text:{code:entry.code,title:''}});
     if(mode==='analyse'){entry.preparedTerms=null;entry.marks={};entry.edits={};entry.approvals={};entry.suggestions=[];}
     for(let n=0;n<meta.pages;n++){
      const started=Date.now(),update=()=>{$('batchProgress').textContent=`${position+1}/${selected.length}: ${entry.file.name}\nSeite ${n+1}/${meta.pages} · ${Math.floor((Date.now()-started)/1000)} s${batchStop?' · Stopp nach dieser Datei vorgemerkt':''}`};update();let timer=setInterval(update,1000),result;
@@ -133,7 +133,7 @@ $('batchRun').onclick=()=>run(()=>processBatch('export'));
 $('batchRetry').onclick=()=>run(()=>processBatch('export',true));
 $('batchAgain').onclick=()=>run(async()=>{for(let entry of batchQueue){entry.status='Wartet';entry.error=''}await processBatch('export')});
 $('batchStop').onclick=()=>{batchStop=true;$('batchProgress').textContent+='\nStopp nach aktueller Datei vorgemerkt.'};
-$('batchZip').onclick=()=>run(async()=>{if(!batchSession)throw Error('Noch keine Stapelergebnisse.');downloadBlob(await(await api(batchPath('/batch/zip'),{})).blob(),'PDF-Ergebnisse.zip')});
+$('batchZip').onclick=()=>run(async()=>{if(!batchSession)throw Error('Noch keine Stapelergebnisse.');downloadBlob(await(await api(batchPath('/batch/zip'),{order:batchQueue.map(e=>e.id)})).blob(),'PDF-Ergebnisse.zip')});
 $('batchClear').onclick=()=>run(async()=>{await api('/batch/reset',{options:batchOptions()});batchSession=null;batchQueue=[];activeBatchItem=null;renderBatch();$('batchProgress').textContent='Stapel und temporäre Ausgaben gelöscht.'});
 $('mergeQueue').onclick=()=>run(async()=>{
  if(batchQueue.length<2)throw Error('Zum Zusammenführen mindestens zwei Dateien hinzufügen.');
@@ -149,9 +149,12 @@ controls();
 
 $('sizeProfile').addEventListener('change',()=>controls());
 
-// Compact text export for AI agents (Markdown / TXT).
-function textOptions(name){return {format:$('textFormat').value,page_markers:$('textMarkers').checked,dpi:Number($('ocrDpi').value),name}}
+// Text for agents (.md): knowledge files with page markers ("--- MV Seite 13 ---").
 function sizeLabel(bytes){return bytes<1024*1024?`${Math.max(1,Math.round(bytes/1024))} KB`:`${(bytes/1024/1024).toFixed(2)} MB`}
+async function downloadTextFiles(files,zipName){
+ if(files.length===1)downloadBlob(new Blob([files[0].text],{type:'text/markdown;charset=utf-8'}),files[0].name);
+ else downloadBlob(await(await api('/text/zip',{files})).blob(),zipName);
+}
 $('textExport').onclick=()=>run(async()=>{
  if(editSelection||searchPending||Object.values(preview).some(rs=>rs.length))throw Error('Offene Textänderungen / gelbe Suchtreffer zuerst übernehmen oder verwerfen.');
  assertReviewed();
@@ -161,26 +164,9 @@ $('textExport').onclick=()=>run(async()=>{
   update();let timer=setInterval(update,1000);
   try{await api('/ocr',{page:p,dpi,skip_existing:true})}catch(e){throw Error(`Seite ${p+1}: ${e.message}`)}finally{clearInterval(timer)}
  }
- let result=await(await api('/text',{...textOptions(baseName),marks,edits})).json(),ext=$('textFormat').value;
- let blob=new Blob([result.text],{type:ext==='md'?'text/markdown;charset=utf-8':'text/plain;charset=utf-8'});
- downloadBlob(blob,`${baseName}.${ext}`);
- let message=`Text gespeichert: ${sizeLabel(blob.size)}${originalBytes?` statt ${sizeLabel(originalBytes)}`:''} · ${result.pages} Seiten${result.ocr_pages.length?` · ${result.ocr_pages.length} per OCR`:''}${result.empty_pages.length?` · ohne Text: Seite ${result.empty_pages.join(', ')}`:''}.`;
+ let result=await(await api('/text',{name:baseName+'.pdf',title:$('textTitle').value,code:$('textCode').value,dpi,marks,edits,...reviewPayload()})).json();
+ await downloadTextFiles(result.files,baseName+'-Text.zip');
+ let characters=result.files.reduce((n,f)=>n+f.text.length,0);
+ let message=`Text gespeichert: ${characters.toLocaleString('de-DE')} Zeichen · ${result.files.length} ${result.files.length===1?'Datei':'Teile (ZIP)'} · ${result.pages} Seiten${result.ocr_pages.length?` · ${result.ocr_pages.length} per OCR`:''}${result.empty_pages.length?` · kein Text erkannt: Seite ${result.empty_pages.join(', ')}`:''}.`;
  $('textState').textContent=message;status(message+' OCR-Text vor Verwendung prüfen.');
-});
-$('batchText').onclick=()=>run(async()=>{
- if(!batchQueue.length)throw Error('Zuerst PDFs zum Stapel hinzufügen.');
- for(let e of batchQueue){let dirty=[...new Set([...Object.keys(e.marks),...Object.keys(e.edits)])].filter(n=>(e.marks[n]||[]).length||(e.edits[n]||[]).length);if(dirty.some(n=>e.approvals[n]!==JSON.stringify([e.marks[n]||[],e.edits[n]||[]])))throw Error(`${e.file.name}: geänderte Seiten zuerst prüfen und für den Stapel übernehmen.`)}
- let files=[],failed=[],ext=$('textFormat').value,before=0,after=0;
- for(let [i,entry] of batchQueue.entries()){
-  const began=Date.now(),update=()=>{$('batchProgress').textContent=`Text ${i+1}/${batchQueue.length}: ${entry.file.name} · ${Math.floor((Date.now()-began)/1000)} s (Scans brauchen OCR)`};
-  update();let timer=setInterval(update,1000);
-  try{
-   let options={...textOptions(entry.file.name),dpi:Number($('batchDpi').value),marks:entry.marks,edits:entry.edits};
-   let r=await fetch('/text/file',{method:'POST',headers:{'X-Token':token,'X-Options':encodeURIComponent(JSON.stringify(options))},body:entry.file});
-   let j=await r.json();if(!r.ok)throw Error(j.error||'Umwandlung fehlgeschlagen');
-   files.push({name:entry.file.name.replace(/\.pdf$/i,'')+'.'+ext,text:j.text});before+=entry.file.size;after+=new Blob([j.text]).size;
-  }catch(e){failed.push(`${entry.file.name}: ${e.message}`)}finally{clearInterval(timer)}
- }
- if(files.length)downloadBlob(await(await api('/text/zip',{files})).blob(),'Texte-fuer-KI.zip');
- $('batchProgress').textContent=`${files.length} Texte erstellt · ${sizeLabel(after)} statt ${sizeLabel(before)}${failed.length?`\nFehler:\n${failed.join('\n')}`:''}`;
 });
