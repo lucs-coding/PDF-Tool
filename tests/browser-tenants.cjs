@@ -35,7 +35,9 @@ const {execFileSync} = require('node:child_process');
   assert.match(await page.textContent('#tenantProgress'),/2 Mieterdateien erstellt aus 5 PDFs · 1 Fehler/);
   const text=execFileSync(path.join(__dirname,'../.venv/bin/python'),['-c',"import zipfile,sys; print(zipfile.ZipFile(sys.argv[1]).read('Mueller.md').decode())",zip]).toString();
   assert(text.indexOf('Miete 850')<text.indexOf('Miete 870')&&text.indexOf('Miete 870')<text.indexOf('Miete 900'));
-  assert.match(text,/Dokument 4 von 4: MV Schmidt.pdf/);
+  assert.match(text,/^# Mieter: Mueller\nQuelle: Mietvertrag.pdf, Nachtrag 2.pdf, Nachtrag 10.pdf, MV Schmidt.pdf · Seiten: 4/);
+  assert.match(text,/## MV Schmidt\n\n--- NT3 Seite 1 ---\n\nMietvertrag Schmidt/);
+  assert.match(text,/--- NT1 Seite 1 ---\n\nNachtrag zwei/);
   assert.deepEqual(errors,[]);
   console.log('Tenant browser checks passed: folder upload, grouping, natural order, regrouping, error marking, ZIP per tenant.');
  }finally{await browser.close();fs.rmSync(temp,{recursive:true,force:true})}
