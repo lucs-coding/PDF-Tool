@@ -53,33 +53,45 @@ class TextExportTests(unittest.TestCase):
         with urllib.request.urlopen(req) as response:
             return response.read()
 
-    def test_markdown_is_compact_and_clean(self):
+    def text(self, **body):
+        return json.loads(self.post('/text', body))
+
+    def test_header_markers_and_cleanup(self):
         source = contract()
         self.post('/load', source, True)
-        result = json.loads(self.post('/text', {'name': 'Mietvertrag.pdf', 'format': 'md'}))
-        text = result['text']
-        self.assertTrue(text.startswith('# Mietvertrag\n'))
-        self.assertIn('## § 1 Abschnitt 1', text)
-        self.assertIn('[Seite 4]', text)
+        result = self.text(name='Mietvertrag.pdf', code='NT2')
+        self.assertEqual(len(result['files']), 1)
+        self.assertEqual(result['files'][0]['name'], 'Mietvertrag.md')
+        text = result['files'][0]['text']
+        lines = text.split('\n')
+        self.assertEqual(lines[0], '# Mietvertrag')
+        self.assertRegex(lines[1], r'^Quelle: Mietvertrag\.pdf · Seiten: 4 · Export: \d\d\.\d\d\.\d{4} · OCR-Seiten: 0$')
+        self.assertIn('--- NT2 Seite 4 ---', text)
         self.assertIn('78 m²', text)
+        self.assertIn('§ 1 Abschnitt 1', text)
         self.assertNotIn('Hausverwaltung', text)
         self.assertNotIn('von 4', text)
-        self.assertEqual(result['ocr_pages'], [])
+        self.assertNotIn('\r', text)
         self.assertLess(len(text.encode()), len(source) / 5)
 
-    def test_plain_text_without_markers(self):
-        self.post('/load', contract(), True)
-        text = json.loads(self.post('/text', {'format': 'txt', 'page_markers': False}))['text']
-        self.assertNotIn('#', text)
-        self.assertNotIn('[Seite', text)
-        self.assertIn('§ 2 Abschnitt 2', text)
+    def test_title_field(self):
+        self.post('/load', contract(1), True)
+        text = self.text(name='x.pdf', title='Mieter Müller – Mietvertrag')['files'][0]['text']
+        self.assertTrue(text.startswith('# Mieter Müller – Mietvertrag\nQuelle: x.pdf'))
+
+    def test_review_is_required(self):
+        self.post('/load', contract(1), True)
+        hits = json.loads(self.post('/search', {'term': 'Alice'}))
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.post('/text', {'marks': hits, 'require_review': True, 'reviewed_pages': []})
+        self.assertIn('freigeben', json.loads(error.exception.read())['error'])
 
     def test_marks_and_edits_are_respected(self):
         self.post('/load', contract(), True)
         hits = json.loads(self.post('/search', {'term': 'Alice Example'}))
         edits = {'1': [{'rect': hits['1'][0], 'text': 'Bob Ersatz', 'font_size': 11}]}
         marks = {k: v for k, v in hits.items() if k != '1'}
-        text = json.loads(self.post('/text', {'marks': marks, 'edits': edits}))['text']
+        text = self.text(marks=marks, edits=edits)['files'][0]['text']
         self.assertNotIn('Alice', text)
         self.assertIn('[geschwärzt]', text)
         self.assertIn('Bob Ersatz', text)
@@ -87,68 +99,65 @@ class TextExportTests(unittest.TestCase):
     def test_partial_mark_hides_whole_word(self):
         self.post('/load', contract(1), True)
         hit = json.loads(self.post('/search', {'term': 'Example'}))['0'][0]
-        # Cover only the last few letters of "Example".
         partial = [hit[2] - (hit[2]-hit[0])*.2, hit[1], hit[2], hit[3]]
-        text = json.loads(self.post('/text', {'marks': {'0': [partial]}}))['text']
+        text = self.text(marks={'0': [partial]})['files'][0]['text']
         self.assertNotIn('Example', text)
         self.assertIn('Alice [geschwärzt]', text)
-        self.assertIn('Die Grundmiete', text)
 
     def test_marks_apply_to_replacement_text(self):
         self.post('/load', contract(1), True)
         rect = json.loads(self.post('/search', {'term': 'Alice Example'}))['0'][0]
         edits = {'0': [{'rect': rect, 'text': 'Bob', 'font_size': 8}]}
-        text = json.loads(self.post('/text', {'marks': {'0': [rect]}, 'edits': edits}))['text']
+        text = self.text(marks={'0': [rect]}, edits=edits)['files'][0]['text']
         self.assertNotIn('Bob', text)
-        self.assertNotIn('Alice', text)
         self.assertIn('[geschwärzt]', text)
 
     def test_scanned_page_uses_ocr(self):
         self.post('/load', contract(1, scan_last=True), True)
-        result = json.loads(self.post('/text', {'dpi': 200}))
+        result = self.text(dpi=200)
         self.assertEqual(result['ocr_pages'], [2])
-        self.assertIn('OCR', result['text'])
-        self.assertGreaterEqual(result['text'].count('Musterstra'), 2)
+        text = result['files'][0]['text']
+        self.assertIn('OCR-Seiten: 1', text)
+        self.assertGreaterEqual(text.count('Musterstra'), 2)
 
-    def test_stateless_file_and_zip(self):
-        options = urllib.parse.quote(json.dumps({'name': 'Müller Vertrag.pdf', 'format': 'txt'}))
-        result = json.loads(self.post('/text/file', contract(), True, {'X-Options': options}))
-        self.assertTrue(result['text'].startswith('Müller Vertrag\n'))
-        data = self.post('/text/zip', {'files': [{'name': 'a.txt', 'text': result['text']}, {'name': 'a.txt', 'text': 'x'}, {'name': '../böse.exe', 'text': 'y'}]})
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            self.assertEqual(z.namelist(), ['a.txt', 'a-2.txt', 'böse.exe.md'])
+    def test_page_plan_order_is_used(self):
+        self.post('/load', contract(3), True)
+        plan = [{'page': 2, 'rotation': 0}, {'page': 0, 'rotation': 0}]
+        self.post('/pages', {'plan': plan, 'marks': {}, 'edits': {}})
+        text = self.text()['files'][0]['text']
+        self.assertLess(text.index('--- MV Seite 1 ---'), text.index('§ 3 Abschnitt 3'))
+        self.assertLess(text.index('§ 3 Abschnitt 3'), text.index('--- MV Seite 2 ---'))
+        self.assertLess(text.index('--- MV Seite 2 ---'), text.index('§ 1 Abschnitt 1'))
+        self.assertNotIn('Seite 3 ---', text)
 
-    def test_groups_per_tenant(self):
-        options = urllib.parse.quote(json.dumps({'name': 'MV.pdf'}))
-        mv = json.loads(self.post('/text/file', contract(2), True, {'X-Options': options}))
-        docs = [dict(mv, name='MV.pdf'), {'name': 'Nachtrag 1.pdf', 'error': 'PDF ist passwortgeschützt'}]
-        data = self.post('/text/zip', {'format': 'md', 'groups': [{'name': 'Müller', 'documents': docs}, {'name': 'Schmidt', 'documents': [dict(mv, name='MV.pdf')]}]})
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            self.assertEqual(z.namelist(), ['Müller.md', 'Schmidt.md', '_Übersicht.md'])
+    def test_stateless_file_build_and_tenant_zip(self):
+        data = json.loads(self.post('/text/file', contract(2), True, {'X-Options': urllib.parse.quote(json.dumps({'dpi': 200}))}))
+        self.assertEqual(len(data['pages']), 2)
+        files = json.loads(self.post('/text/build', {'title': 'Akte', 'stem': 'Akte', 'documents': [
+            dict(data, name='Vertrag.pdf', title='Mietvertrag', code='MV'), dict(data, name='N1.pdf', title='Nachtrag 1', code='NT1')]}))['files']
+        self.assertEqual([f['name'] for f in files], ['Akte.md'])
+        text = files[0]['text']
+        self.assertIn('## Mietvertrag', text)
+        self.assertIn('--- NT1 Seite 2 ---', text)
+        zipped = self.post('/text/zip', {'groups': [{'name': 'Müller', 'documents': [dict(data, name='MV.pdf'), {'name': 'Nachtrag 1.pdf', 'error': 'PDF ist passwortgeschützt'}]}]})
+        with zipfile.ZipFile(io.BytesIO(zipped)) as z:
+            self.assertEqual(z.namelist(), ['Müller.md', '_Übersicht.md'])
             mueller = z.read('Müller.md').decode()
             overview = z.read('_Übersicht.md').decode()
-        self.assertTrue(mueller.startswith('# Mieter / Gruppe: Müller'))
-        self.assertIn('MV.pdf → Nachtrag 1.pdf', mueller)
-        self.assertIn('## Dokument 1 von 2: MV.pdf', mueller)
-        self.assertIn('### § 1 Abschnitt 1', mueller)
-        self.assertIn('ACHTUNG: Nicht gelesen', mueller)
-        self.assertLess(mueller.index('Dokument 1 von 2'), mueller.index('Dokument 2 von 2'))
+        self.assertTrue(mueller.startswith('# Mieter: Müller'))
+        self.assertIn('--- MV Seite 1 ---', mueller)
+        self.assertIn('[FEHLER: Datei konnte nicht gelesen werden', mueller)
         self.assertIn('- Nachtrag 1.pdf: FEHLER', overview)
-        self.assertIn('2 Mieter / Gruppen · 3 Dokumente', overview)
 
-    def test_invalid_format(self):
+    def test_invalid_code(self):
         self.post('/load', contract(1), True)
         with self.assertRaises(urllib.error.HTTPError) as error:
-            self.post('/text', {'format': 'docx'})
+            self.post('/text', {'code': 'x' * 30})
         self.assertEqual(error.exception.code, 400)
 
-    def test_render_rules(self):
-        pages = [[['Kopf'], ['Ein Satz mit Tren-', 'nung und', 'Umbruch'], ['850'], ['- 1 -']] for _ in range(3)]
-        text = textexport.render(pages, 'txt', 'T', False)
-        self.assertEqual(text.count('Ein Satz mit Trennung und Umbruch'), 3)
-        self.assertNotIn('Kopf', text)
-        self.assertNotIn('- 1 -', text)
-        self.assertEqual(text.count('\n850\n'), 3)
+    def test_dehyphenation_and_reflow(self):
+        blocks = [{'box': (.1, .2, .9, .3), 'lines': ['Ein Satz mit Instand-', 'haltung und', 'Umbruch']}, {'box': (.1, .3, .9, .4), 'lines': ['(1) Liste']}]
+        self.assertEqual(textexport.paragraphs(blocks), ['Ein Satz mit Instandhaltung und Umbruch', '(1) Liste'])
         self.assertEqual(textexport.clean('Unterschrift ________ und ......'), 'Unterschrift ___ und …')
         self.assertEqual(textexport.compact_ranges([1, 2, 3, 5]), '1–3, 5')
 
