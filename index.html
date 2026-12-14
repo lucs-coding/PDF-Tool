@@ -50,7 +50,7 @@ nav button[aria-selected=true]{color:#fff;box-shadow:inset 0 -3px #30b593}
 .tile b{display:block;font-size:16px;margin-bottom:3px}.tile span{color:var(--muted);font-size:14px;line-height:1.45}
 .new{display:inline!important;font-size:11px!important;background:#fde7c8;color:#8a5200!important;border-radius:6px;padding:2px 6px;margin-left:6px;vertical-align:2px;font-weight:700}
 /* editor */
-#view-edit{height:calc(100vh - 62px)}
+#view-edit{height:calc(100vh - 100px)}
 .ws{display:grid;grid-template-columns:92px minmax(0,1fr) 360px;height:100%}
 #rail{background:#fff;border-right:1px solid var(--line);overflow-y:auto;padding:12px 10px;display:flex;flex-direction:column;gap:8px}
 #rail button{position:relative;width:100%;aspect-ratio:.72;flex:none;border:2px solid #dfe6e8;background:#f6f8f9;border-radius:8px;align-items:flex-end;padding:0 0 6px;font-size:13px;color:var(--muted);min-height:0}
@@ -66,7 +66,7 @@ nav button[aria-selected=true]{color:#fff;box-shadow:inset 0 -3px #30b593}
 .docbar{display:flex;gap:10px;align-items:center;padding:8px 16px;background:#f8fafa;border-bottom:1px solid var(--line);font-size:14px}
 #name{font-weight:600;margin:0;color:var(--ink);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#markCount{flex:1}
 .docbar button,.docbar .file{min-height:32px;padding:5px 12px;font-size:13px}
-#status{padding:9px 16px;font-size:14px;background:#eaf4f0;border-bottom:1px solid #d2e6de;color:#1e4a3f;min-height:38px}
+#status{padding:9px 24px;font-size:14px;background:#eaf4f0;border-bottom:1px solid #d2e6de;color:#1e4a3f;height:38px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;position:sticky;top:62px;z-index:4}
 section.stage{flex:1;overflow:auto;padding:22px;min-height:0}
 #paper{position:relative;margin:auto;width:min(100%,900px);box-shadow:0 8px 40px #122a3522;line-height:0;background:#fff}
 canvas{width:100%;touch-action:none;cursor:crosshair}
@@ -114,6 +114,7 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 <nav role="tablist" aria-label="Bereiche"><button role="tab" data-view="start">Start</button><button role="tab" data-view="edit">Bearbeiten</button><button role="tab" data-view="merge">Zusammenführen</button><button role="tab" data-view="batch">Stapel</button></nav>
 <div class="hright"><span class="badge">● Lokal · ohne Upload</span><button id="shutdown">Beenden</button></div></header>
 
+<div id="status" role="status" aria-live="polite">Bereit. Dateien werden im Arbeitsspeicher verarbeitet.</div>
 <main id="view-start" class="view"><div class="page">
 <div id="dropzone" class="drop"><div class="ic" aria-hidden="true">⬇</div><h2>PDFs hier hineinziehen</h2><p>Eine Datei öffnet den Editor · mehrere Dateien kommen in den Stapel</p>
 <div class="actions"><label class="file primary big">PDF auswählen …<input id="file" type="file" multiple accept="application/pdf,.pdf" hidden></label></div>
@@ -138,7 +139,6 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 <button id="zoomOut" disabled aria-label="Verkleinern">−</button><output id="zoomLabel">100 %</output><button id="zoomIn" disabled aria-label="Vergrößern">+</button><button id="zoomFit" disabled>Breite</button>
 <span class="sep"></span><button id="prev" disabled aria-label="Vorherige Seite">←</button><span id="pageLabel">Keine Seiten</span><button id="next" disabled aria-label="Nächste Seite">→</button></div>
 <div class="docbar"><p id="name">Keine Datei geöffnet</p><span id="markCount" class="muted" style="margin:0"></span><label class="file">Andere PDF öffnen<input id="fileAgain" type="file" multiple accept="application/pdf,.pdf" hidden></label><button id="clear" disabled>Schließen</button></div>
-<div id="status" role="status" aria-live="polite">Bereit. Dateien werden im Arbeitsspeicher verarbeitet.</div>
 <section class="stage">
 <div id="empty"><div class="drop"><div class="ic" aria-hidden="true">⬇</div><h2>PDF hier hineinziehen</h2><p>oder eine Datei auswählen. Das Original bleibt unverändert.</p><div class="actions"><button class="primary big" data-pick>PDF auswählen …</button></div></div></div>
 <div id="paper" hidden><canvas id="canvas" aria-label="PDF-Seite: Rechteck zum Schwärzen aufziehen"></canvas></div>
