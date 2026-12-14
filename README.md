@@ -46,6 +46,18 @@ Schwärzungen kopieren weder den ursprünglichen OCR-Suchcache noch wiederherste
 
 Nach dem Download zeigt die Oberfläche Dateigröße und Änderung gegenüber dem Original. Eine bereits optimal komprimierte oder rein vektorbasierte PDF kann kleiner als der Export sein. Es gibt keine garantierte Zielgröße.
 
+## Als Text für KI-Agenten speichern
+
+Für Verträge wie Mietverträge, die ein KI-Agent lesen soll, ist eine Textdatei viel kleiner als die PDF (typisch wenige KB statt mehrerer MB) und ohne Umweg lesbar.
+
+1. PDF öffnen, unter „4 · Als Text für KI-Agenten“ das Format wählen: **Markdown (.md)** mit Überschriften für Paragrafen (`## § 3 Miete`) oder **reiner Text (.txt)**.
+2. „Als Text speichern“ wählen. Seiten ohne Textschicht (Scans) werden automatisch per OCR erkannt; die Qualität kommt aus „OCR-Qualität“ (300 dpi für kleine Schrift). Seiten mit Text werden direkt gelesen.
+3. Im Stapel wandelt „Alle als Text für KI-Agenten (ZIP)“ alle Dateien um und lädt ein ZIP mit einer Textdatei pro PDF.
+
+Die Umwandlung entfernt wiederkehrende Kopf-/Fußzeilen und Seitenzahlen, führt umbrochene Zeilen zu Absätzen zusammen, entfernt Silbentrennung und kürzt Ausfülllinien. Mit „Seitenmarken“ steht vor jeder Seite `[Seite N]`, damit sich Aussagen zurückverfolgen lassen. Eine Kopfzeile nennt Quelle, Seitenzahl und per OCR erkannte Seiten.
+
+Schwärzungen erscheinen als `[geschwärzt]`, Textänderungen mit dem Ersatztext; wie beim PDF-Export müssen geänderte Seiten zuerst freigegeben sein. OCR kann Zeichen verwechseln (z. B. Beträge, Daten, Umlaute): wichtige Angaben im Original prüfen. Tabellen werden als Fließtext ausgegeben, Bilder, Unterschriften und Layout nicht.
+
 ## Stapel mit 10–20 PDFs
 
 Mehrere PDFs hineinziehen oder „PDFs zum Stapel hinzufügen“ nutzen. Maximal 20 Dateien, je 150 MB und zusammen 500 MB. Nur eine Quelle wird gleichzeitig verarbeitet. Der Stapel ist unabhängig von der aktuell geöffneten Einzeldatei.

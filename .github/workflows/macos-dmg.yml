@@ -6,6 +6,7 @@ on:
     paths:
       - 'app.py'
       - 'workflows.py'
+      - 'textexport.py'
       - 'workflows.js'
       - 'index.html'
       - 'requirements.txt'
