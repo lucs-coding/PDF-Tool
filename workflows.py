@@ -157,9 +157,13 @@ def validate_options(options):
         raise ValueError('Ungültige Qualität')
     if not isinstance(terms,list) or len(terms)>100 or any(not isinstance(t,str) or not t.strip() or len(t)>200 for t in terms):
         raise ValueError('Maximal 100 Suchbegriffe mit je 200 Zeichen')
-    if any(type(options.get(k,True)) is not bool for k in ('skip_existing',)):
+    if any(type(options.get(k,True)) is not bool for k in ('skip_existing','markdown','merge_markdown')):
         raise ValueError('Ungültige Texterkennungseinstellung')
-    return {'profile':profile,'dpi':dpi,'terms':list(dict.fromkeys(t.strip() for t in terms)), 'skip_existing':options.get('skip_existing',True)}
+    merge_title = options.get('merge_title','')
+    if not isinstance(merge_title,str) or len(merge_title)>200:
+        raise ValueError('Titel: maximal 200 Zeichen')
+    return {'profile':profile,'dpi':dpi,'terms':list(dict.fromkeys(t.strip() for t in terms)), 'skip_existing':options.get('skip_existing',True),
+            'markdown':options.get('markdown',False),'merge_markdown':options.get('merge_markdown',False),'merge_title':merge_title.strip()}
 
 
 def preferences_read():
@@ -180,7 +184,11 @@ def validate_preferences(data):
         if name in seen or item.get('export_mode','ocr') not in ('ocr','image'):
             raise ValueError('Doppelte Vorlage oder ungültiger Exportmodus')
         seen.add(name)
-        result.append(dict(validate_options(item),name=name,export_mode=item.get('export_mode','ocr')))
+        options = validate_options(item)
+        for key in ('markdown','merge_markdown','merge_title'):
+            if key not in item:
+                options.pop(key)  # older presets stay unchanged
+        result.append(dict(options,name=name,export_mode=item.get('export_mode','ocr')))
     return result
 
 
@@ -243,8 +251,15 @@ class BatchSession:
         self.records[key]['pages'] = len(self.doc)
         return {'pages':len(self.doc)}
 
-    def prepare(self, mode, marks, reviewed, edits=None):
+    def prepare(self, mode, marks, reviewed, edits=None, text=None):
         edits = {} if edits is None else edits
+        text = text if isinstance(text,dict) else {}
+        title = text.get('title') or ''
+        if not isinstance(title,str) or len(title)>200:
+            raise ValueError('Titel: maximal 200 Zeichen')
+        import textexport
+        self.text = {'title':title.strip(),'code':textexport.valid_code(text.get('code') or 'MV')}
+        self.ocr_list = []
         if self.edit_validator:
             self.edit_validator(self.doc,edits)
         if self.doc is None or mode not in ('analyse','export'):
@@ -255,7 +270,8 @@ class BatchSession:
             raise ValueError('Schwärzungen zuerst seitenweise prüfen und für den Stapel freigeben')
         self.mode,self.marks,self.edits,self.next_page = mode,marks,edits,0
         self.out = fitz.open() if mode == 'export' else None
-        self.records[self.key].update(status='Verarbeitung',output_bytes=0,ocr_pages=0,preserved_pages=0,no_text_pages=[],error='',profile=self.options['profile'],dpi=self.options['dpi'])
+        self.records[self.key].update(status='Verarbeitung',output_bytes=0,ocr_pages=0,preserved_pages=0,no_text_pages=[],error='',profile=self.options['profile'],dpi=self.options['dpi'],md_zeichen=0,md_teile=0)
+        (self.root/(self.key+'.md.json')).unlink(missing_ok=True)
 
     def step(self):
         if self.doc is None or not hasattr(self,'next_page') or self.next_page>=len(self.doc):
@@ -303,6 +319,8 @@ class BatchSession:
                     with fitz.open(stream=raw,filetype='pdf') as result:
                         self.out.insert_pdf(result)
                     record['ocr_pages'] += stats.get('ocr_pages',0)
+                    if stats.get('ocr_pages'):
+                        self.ocr_list.append(n+1)
                     record['preserved_pages'] += stats.get('preserved_pages',0)
                 characters = len(self.out[-1].get_text().strip())
             if characters == 0:
@@ -322,16 +340,51 @@ class BatchSession:
             target = self.root/(self.key+'.pdf')
             self.out.save(target,garbage=4,deflate=True)
             record['output_bytes'] = target.stat().st_size
+            if self.options.get('markdown'):
+                # Text for agents from the finished output: redactions and
+                # replacements are applied, scans carry their new OCR layer.
+                import textexport
+                data = textexport.extract(self.out, lambda n: [])
+                stem = Path(record['name']).stem
+                doc = {'name':record['name'],'title':self.text['title'] or stem,'code':self.text['code'],'pages':data['pages'],'ocr_pages':self.ocr_list}
+                parts = textexport.build([doc], doc['title'])
+                (self.root/(self.key+'.md.json')).write_text(json.dumps(doc,ensure_ascii=False),encoding='utf-8')
+                record.update(md_zeichen=sum(map(len,parts)),md_teile=len(parts))
             record['status'] = 'Fertig'
         else:
             record['status'] = 'Vorbereitet'
         self.close_current()
         return dict(record)
 
-    def archive(self):
+    def markdown_files(self, order=None):
+        import textexport
+        keys = [k for k in (order or []) if k in self.records] + [k for k in self.records if k not in (order or [])]
+        docs = []
+        for key in keys:
+            source = self.root/(key+'.md.json')
+            if self.records[key]['status']=='Fertig' and source.is_file():
+                docs.append(json.loads(source.read_text(encoding='utf-8')))
+        files = []
+        for doc in docs:
+            parts = textexport.build([doc], doc['title'])
+            files.extend(zip(textexport.part_names(Path(doc['name']).stem, len(parts)), parts))
+        if self.options.get('merge_markdown') and docs:
+            title = self.options.get('merge_title') or 'Zusammengeführte Dokumente'
+            parts = textexport.build(docs, title)
+            files.extend(zip(textexport.part_names(safe_name(title), len(parts)), parts))
+        return files
+
+    def archive(self, order=None):
         archive = self.root/'Ergebnisse.zip'
         used = set()
         with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
+            for name,text in self.markdown_files(order):
+                stem,ext = name.rsplit('.',1)
+                candidate,number = name,2
+                while candidate.casefold() in used:
+                    candidate,number = f'{stem}-{number}.{ext}',number+1
+                used.add(candidate.casefold())
+                z.writestr('Text für Agenten/'+candidate,text)
             for key,record in self.records.items():
                 if record['status']!='Fertig':
                     continue
@@ -347,9 +400,9 @@ class BatchSession:
             z.writestr('Ergebnisbericht.json',json.dumps(records,ensure_ascii=False,indent=2))
             report = io.StringIO()
             writer = csv.writer(report,delimiter=';')
-            writer.writerow(['Datei','Status','Seiten','OCR-Seiten','Textseiten erhalten','Seiten ohne Text','Original Bytes','Ausgabe Bytes','Profil','OCR dpi','Fehler'])
+            writer.writerow(['Datei','Status','Seiten','OCR-Seiten','Textseiten erhalten','Seiten ohne Text','Original Bytes','Ausgabe Bytes','Profil','OCR dpi','md_zeichen','md_teile','Fehler'])
             for r in records:
                 safe = lambda s: "'"+str(s) if str(s).startswith(('=','+','-','@','\t','\r')) else str(s)
-                writer.writerow([safe(r['name']),r['status'],r['pages'],r['ocr_pages'],r['preserved_pages'],','.join(map(str,r['no_text_pages'])),r['input_bytes'],r['output_bytes'],r.get('profile',''),r.get('dpi',''),safe(r['error'])])
+                writer.writerow([safe(r['name']),r['status'],r['pages'],r['ocr_pages'],r['preserved_pages'],','.join(map(str,r['no_text_pages'])),r['input_bytes'],r['output_bytes'],r.get('profile',''),r.get('dpi',''),r.get('md_zeichen',0),r.get('md_teile',0),safe(r['error'])])
             z.writestr('Ergebnisbericht.csv','\ufeff'+report.getvalue())
         return archive
