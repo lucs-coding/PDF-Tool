@@ -242,27 +242,56 @@ def ocr_textpage(index, dpi):
         OCR_CACHE[index] = (page, page_ocr(page, dpi), dpi)
     return OCR_CACHE[index][1]
 
-def text_options(req):
-    fmt = req.get('format', 'md')
-    if fmt not in textexport.FORMATS:
-        raise ValueError('Textformat muss md oder txt sein')
+def text_dpi(req):
     dpi = req.get('dpi', 200)
     if type(dpi) is not int or dpi not in (150, 200, 300):
         raise ValueError('OCR-Auflösung muss 150, 200 oder 300 dpi sein')
-    title = re.sub(r'\.pdf$', '', wf.safe_name(req.get('name') or 'Dokument'), flags=re.I) or 'Dokument'
-    return fmt, dpi, title, bool(req.get('page_markers', True))
+    return dpi
 
-def group_files(groups, fmt):
+def text_stem(name):
+    return re.sub(r'\.pdf$', '', wf.safe_name(name or 'Dokument'), flags=re.I) or 'Dokument'
+
+def text_title(value, fallback):
+    value = re.sub(r'\s+', ' ', str(value or '')).strip()
+    if len(value) > 200:
+        raise ValueError('Titel: maximal 200 Zeichen')
+    return value or fallback
+
+def text_documents(documents):
+    """Validate documents sent back by the browser for merging."""
+    if not isinstance(documents, list) or not documents or len(documents) > 300:
+        raise ValueError('Keine Dokumente zum Zusammenführen')
+    result = []
+    for i, d in enumerate(documents):
+        if not isinstance(d, dict) or not isinstance(d.get('name'), str):
+            raise ValueError('Ungültiges Dokument')
+        name = wf.safe_name(d['name'])
+        title = text_title(d.get('title'), text_stem(name))
+        if d.get('error'):
+            result.append({'name': name, 'title': title, 'error': str(d['error'])[:300]})
+            continue
+        pages, ocr = d.get('pages'), d.get('ocr_pages', [])
+        if not isinstance(pages, list) or not all(p is None or isinstance(p, str) for p in pages) or not isinstance(ocr, list) or not all(type(n) is int for n in ocr):
+            raise ValueError('Ungültiger Dokumentinhalt')
+        result.append({'name': name, 'title': title, 'code': textexport.valid_code(d.get('code') or textexport.doc_code(i)), 'pages': pages, 'ocr_pages': ocr})
+    return result
+
+def text_files(documents, title, stem):
+    parts = textexport.build(documents, title)
+    return [{'name': n, 'text': t} for n, t in zip(textexport.part_names(stem, len(parts)), parts)]
+
+def group_files(groups):
     if not isinstance(groups, list) or not groups or len(groups) > 300:
         raise ValueError('Keine Gruppen zum Zusammenführen')
-    files = []
+    files, checked = [], []
     for group in groups:
-        docs = group.get('documents') if isinstance(group, dict) else None
-        if not isinstance(docs, list) or not docs or not all(isinstance(d, dict) and isinstance(d.get('name'), str) and (isinstance(d.get('text'), str) or d.get('error')) for d in docs):
+        if not isinstance(group, dict):
             raise ValueError('Ungültige Gruppe')
-        name = str(group.get('name') or 'Ohne Gruppe')[:120]
-        files.append({'name': f'{name}.{fmt}', 'text': textexport.combine_group(name, docs, fmt)})
-    files.append({'name': f'_Übersicht.{fmt}', 'text': textexport.overview(groups, fmt)})
+        name = re.sub(r'[\\/]', '-', str(group.get('name') or 'Ohne Gruppe'))[:120]
+        docs = text_documents(group.get('documents'))
+        checked.append({'name': name, 'documents': docs})
+        files.extend(text_files(docs, f'Mieter: {name}', name))
+    files.append({'name': '_Übersicht.md', 'text': textexport.overview(checked)})
     return files
 
 def text_zip(files):
@@ -275,7 +304,7 @@ def text_zip(files):
                 raise ValueError('Ungültiger Textinhalt')
             name = wf.safe_name(item.get('name') or 'Dokument.md')
             stem, dot, ext = name.rpartition('.')
-            if not dot or ext.lower() not in textexport.FORMATS:
+            if not dot or ext.lower() != 'md':
                 stem, ext = name, 'md'
             candidate, number = f'{stem}.{ext}', 2
             while candidate.casefold() in used:
@@ -386,7 +415,7 @@ class Handler(BaseHTTPRequestHandler):
                         reviewed = request.get('reviewed_pages',[])
                         if not isinstance(reviewed,list) or any(type(n) is not int for n in reviewed):
                             raise ValueError('Ungültige Stapelfreigabe')
-                        BATCH.prepare(request.get('mode'),request.get('marks',{}),reviewed,request.get('edits',{}))
+                        BATCH.prepare(request.get('mode'),request.get('marks',{}),reviewed,request.get('edits',{}),request.get('text'))
                         result = {}
                     elif route == '/batch/step':
                         result = BATCH.step()
@@ -402,7 +431,8 @@ class Handler(BaseHTTPRequestHandler):
                     elif route == '/batch/report':
                         result = list(BATCH.records.values())
                     elif route == '/batch/zip':
-                        target = BATCH.archive()
+                        order = request.get('order')
+                        target = BATCH.archive(order if isinstance(order,list) and all(isinstance(k,str) for k in order) else None)
                         self.send_response(200)
                         self.send_header('Content-Type','application/zip')
                         self.send_header('Cache-Control','no-store')
@@ -438,20 +468,23 @@ class Handler(BaseHTTPRequestHandler):
                 PAGE_UNDO.clear()
                 return self.reply(json.dumps({'pages':len(DOCUMENT)}).encode())
             if route == '/text/file':
+                # Stateless: read one PDF from the browser; the page texts are
+                # merged later with /text/build or /text/zip.
                 options = json.loads(unquote(self.headers.get('X-Options') or '{}'))
-                fmt, dpi, title, markers = text_options(options)
+                dpi = text_dpi(options)
                 with wf.open_pdf(raw) as doc:
                     validate_edits(doc, options.get('edits', {}))
-                    text, stats = textexport.document_text(doc, lambda n: (lambda page: page_ocr(page, dpi).extractWORDS())(doc[n]), options.get('marks', {}), options.get('edits', {}), fmt, title, markers, write_edits)
-                return self.reply(json.dumps(dict(stats, text=text)).encode())
+                    data = textexport.extract(doc, lambda n: (lambda page: page_ocr(page, dpi).extractWORDS())(doc[n]), options.get('marks', {}), options.get('edits', {}), write_edits)
+                return self.reply(json.dumps(data).encode())
+            if route == '/text/build':
+                request = json.loads(raw)
+                docs = text_documents(request.get('documents'))
+                files = text_files(docs, text_title(request.get('title'), docs[0]['title']), text_stem(request.get('stem') or docs[0]['name']))
+                return self.reply(json.dumps({'files': files}).encode())
             if route == '/text/zip':
                 request = json.loads(raw)
-                if 'groups' in request:
-                    fmt = request.get('format', 'md')
-                    if fmt not in textexport.FORMATS:
-                        raise ValueError('Textformat muss md oder txt sein')
-                    return self.reply(text_zip(group_files(request['groups'], fmt)), 'application/zip')
-                return self.reply(text_zip(request.get('files')), 'application/zip')
+                files = group_files(request['groups']) if 'groups' in request else request.get('files')
+                return self.reply(text_zip(files), 'application/zip')
             if self.path == '/load':
                 doc = fitz.open(stream=raw, filetype='pdf')
                 if doc.needs_pass:
@@ -574,11 +607,15 @@ class Handler(BaseHTTPRequestHandler):
                     if rects: hits[str(n)]=rects
                 return self.reply(json.dumps(hits).encode())
             if self.path == '/text':
+                require_review(req)
                 edits = req.get('edits', {})
                 validate_edits(DOCUMENT, edits)
-                fmt, dpi, title, markers = text_options(req)
-                text, stats = textexport.document_text(DOCUMENT, lambda n: ocr_textpage(n, dpi).extractWORDS(), req.get('marks', {}), edits, fmt, title, markers, write_edits)
-                return self.reply(json.dumps(dict(stats, text=text)).encode())
+                dpi = text_dpi(req)
+                stem = text_stem(req.get('name'))
+                data = textexport.extract(DOCUMENT, lambda n: ocr_textpage(n, dpi).extractWORDS(), req.get('marks', {}), edits, write_edits)
+                doc = {'name': stem + '.pdf', 'title': stem, 'code': textexport.valid_code(req.get('code') or 'MV'), **data}
+                files = text_files([doc], text_title(req.get('title'), stem), stem)
+                return self.reply(json.dumps({'files': files, 'pages': len(data['pages']), 'ocr_pages': data['ocr_pages'], 'empty_pages': [n for n, t in enumerate(data['pages'], 1) if not t]}).encode())
             if self.path == '/export':
                 require_review(req)
                 return self.reply(export_pdf(DOCUMENT, req['marks'], req.get('searchable', False), req.get('profile', 'standard'), req.get('edits', {}),req.get('dpi',200),req.get('skip_existing',False)), 'application/pdf')

@@ -16,7 +16,7 @@ Die Anwendung bindet ausschließlich an `127.0.0.1`, verwendet keine externen Sk
 
 Oben stehen vier Bereiche:
 
-- **Start:** großes Ablegefeld und Kacheln für häufige Aufgaben (Schwärzen, Text für KI-Agenten, Mietvertrag + Nachträge, Scans durchsuchbar machen, Seiten ordnen, Verkleinern). Eine Datei öffnet den Editor im passenden Reiter, mehrere Dateien kommen in den Stapel.
+- **Start:** großes Ablegefeld und Kacheln für häufige Aufgaben (Schwärzen, Text für Agenten (.md), Mietvertrag + Nachträge, Scans durchsuchbar machen, Seiten ordnen, Verkleinern). Eine Datei öffnet den Editor im passenden Reiter, mehrere Dateien kommen in den Stapel.
 - **Bearbeiten:** links die Seitenleiste (gelber Punkt = geänderte, noch nicht freigegebene Seite, ✓ = freigegeben), in der Mitte Werkzeugleiste und Dokument, rechts die Reiter **Schwärzen**, **OCR**, **Seiten** und **Speichern**. Unten rechts wird jede geänderte Seite freigegeben.
 - **Zusammenführen:** Mietvertrag + Nachträge pro Mieter als Text sowie mehrere PDFs zu einer PDF.
 - **Stapel:** bis zu 20 PDFs gemeinsam verarbeiten.
@@ -55,17 +55,32 @@ Schwärzungen kopieren weder den ursprünglichen OCR-Suchcache noch wiederherste
 
 Nach dem Download zeigt die Oberfläche Dateigröße und Änderung gegenüber dem Original. Eine bereits optimal komprimierte oder rein vektorbasierte PDF kann kleiner als der Export sein. Es gibt keine garantierte Zielgröße.
 
-## Als Text für KI-Agenten speichern
+## Text für Agenten (.md)
 
-Für Verträge wie Mietverträge, die ein KI-Agent lesen soll, ist eine Textdatei viel kleiner als die PDF (typisch wenige KB statt mehrerer MB) und ohne Umweg lesbar.
+Erzeugt aus einer PDF eine Markdown-Datei, die KI-Agenten (z. B. ImmoMind) als Wissensdatei nutzen. Agenten können daraus mit Paragraf **und** Seite zitieren, etwa „§ 14.3 MV, S. 13“.
 
-1. PDF öffnen, im Reiter „Speichern“ „Text für KI-Agenten“ und das Format wählen: **Markdown (.md)** mit Überschriften für Paragrafen (`## § 3 Miete`) oder **reiner Text (.txt)**.
-2. „Als Text speichern“ wählen. Seiten ohne Textschicht (Scans) werden automatisch per OCR erkannt; die Qualität kommt aus dem Reiter „OCR“ (300 dpi für kleine Schrift). Seiten mit Text werden direkt gelesen.
-3. Im Stapel wandelt „Alle als Text für KI (ZIP)“ alle Dateien um und lädt ein ZIP mit einer Textdatei pro PDF.
+```
+# Mietvertrag Müller
+Quelle: Mietvertrag Müller.pdf · Seiten: 18 · Export: 14.12.2026 · OCR-Seiten: 2
 
-Die Umwandlung entfernt wiederkehrende Kopf-/Fußzeilen und Seitenzahlen, führt umbrochene Zeilen zu Absätzen zusammen, entfernt Silbentrennung und kürzt Ausfülllinien. Mit „Seitenmarken“ steht vor jeder Seite `[Seite N]`, damit sich Aussagen zurückverfolgen lassen. Eine Kopfzeile nennt Quelle, Seitenzahl und per OCR erkannte Seiten.
+--- MV Seite 13 ---
 
-Schwärzungen erscheinen als `[geschwärzt]`, Textänderungen mit dem Ersatztext; wie beim PDF-Export müssen geänderte Seiten zuerst freigegeben sein. OCR kann Zeichen verwechseln (z. B. Beträge, Daten, Umlaute): wichtige Angaben im Original prüfen. Tabellen werden als Fließtext ausgegeben, Bilder, Unterschriften und Layout nicht.
+14.3 Der Mieter trägt zudem im Rahmen der Umlage der Betriebs- und Nebenkosten nach Ziffer 8 anteilig …
+```
+
+**Einzeldatei:** Bearbeiten → Reiter „Speichern“ → „Text für Agenten (.md)“. **Titel** (Standard: Dateiname ohne .pdf) und **Dokumentkürzel** (Standard „MV“, z. B. „NT1“, „NT2“) eintragen und speichern.
+
+- Quelle ist der aktuelle bearbeitete Stand: nach OCR, Schwärzungen, Textkorrekturen und Seitenplan. Seitenzahlen in den Marken gelten für die neue Reihenfolge.
+- Seiten ohne Textschicht werden vorher per OCR erkannt (Deutsch + Englisch, Qualität aus dem Reiter „OCR“). Seiten ohne erkannten Text stehen als `[kein Text erkannt]` im Export.
+- Geschwärzte Stellen erscheinen als `[geschwärzt]`; auch ein nur teilweise markiertes Wort wird ganz ersetzt. Die Freigabepflicht für geänderte Seiten gilt wie beim PDF-Export.
+- Text pro Seite in Lesereihenfolge (Blöcke oben → unten, links → rechts), Absätze durch Leerzeilen getrennt, Silbentrennung am Zeilenende zusammengeführt („Instand-/haltung“ → „Instandhaltung“). Paragrafen- und Ziffernnummern („§ 14“, „14.3“) bleiben unverändert.
+- Wiederkehrende Kopf-/Fußzeilen (gleicher Text im oberen / unteren 8 % auf mindestens der Hälfte der Seiten) und Seitenzahlen in diesen Bereichen werden entfernt.
+- **Größengrenze:** ImmoMind speichert je Wissensdatei höchstens 150.000 Zeichen. Über 140.000 Zeichen wird automatisch geteilt, nur an Seitengrenzen: `<name>_Teil1.md`, `_Teil2.md` … (dann als ZIP). Jeder Teil wiederholt den Kopf mit „Teil x von y“.
+- Nach dem Export zeigt die Oberfläche Zeichenzahl und Anzahl der Teile. Ausgabe UTF-8 mit LF-Zeilenenden.
+
+**Stapel:** In „Was soll mit allen Dateien passieren?“ ist „Zusätzlich Text für Agenten (.md) je Datei“ standardmäßig aktiv. Das Kürzel jeder Datei steht in der Tabelle (Vorschlag: erste Datei „MV“, weitere „NT1“, „NT2“ …). Mit „Alle Dateien des Stapels in eine .md“ entsteht zusätzlich eine gemeinsame Datei in Listenreihenfolge, je Datei ein Abschnitt `## <Titel>` mit eigenen Seitenmarken und eigenem Kürzel; geteilt wird ebenfalls nach der 140.000-Zeichen-Regel. Die .md-Dateien liegen im ZIP „Ergebnisse + Bericht“ im Ordner `Text für Agenten/`; der Bericht (CSV/JSON) hat die Spalten `md_zeichen` und `md_teile`. Grundlage ist die fertige, geschwärzte und durchsuchbare Ausgabe-PDF.
+
+OCR kann Zeichen verwechseln (Beträge, Daten, Umlaute): wichtige Angaben im Original prüfen. Tabellen werden als Fließtext ausgegeben; Bilder, Unterschriften und Layout nicht.
 
 ### Mietverträge pro Mieter zusammenführen
 
@@ -74,7 +89,7 @@ Für viele Verträge in verschiedenen Ordnern (z. B. Mietvertrag + Nachtrag 1 + 
 1. „Ordner wählen“ (mit allen Unterordnern) oder Ordner / PDFs hineinziehen. Es gibt kein Limit von 20 Dateien.
 2. Gruppierung wählen: nach Ordner der Datei (Standard), nach erstem Unterordner oder nach Dateiname bis „_“ / „ - “. In der Tabelle lässt sich die Gruppe (Mieter) jeder Datei umbenennen; gleiche Namen werden zusammengeführt.
 3. Die Reihenfolge wird automatisch gesetzt: Mietvertrag / MV → Nachträge / Änderungen (Nachtrag 2 vor Nachtrag 10) → Anlagen / Protokolle → Sonstiges. Über „Nr.“ änderbar.
-4. „Pro Mieter als Text zusammenführen (ZIP)“: eine Datei pro Mieter mit allen Dokumenten nacheinander („Dokument 1 von 3: …“) und einem Hinweis, dass spätere Nachträge frühere Regelungen ändern können. Dazu `_Übersicht` mit Seiten, OCR-Seiten und Fehlern je Datei.
+4. „Pro Mieter als Text zusammenführen (ZIP)“: eine .md pro Mieter im Format „Text für Agenten“ (Kopf `# Mieter: <Name>`, je Dokument ein Abschnitt `## <Titel>`, Kürzel nach Nummer: 1 = MV, 2 = NT1, 3 = NT2 …, Seitenmarken wie `--- NT1 Seite 3 ---`, Teilung über 140.000 Zeichen). Dazu `_Übersicht.md` mit Kürzel, Seiten, OCR-Seiten und Fehlern je Datei.
 
 Nicht lesbare Dateien stoppen den Lauf nicht, stehen aber in der Mieterdatei deutlich als fehlend. Scans werden standardmäßig mit 300 dpi erkannt; OCR-Seiten sind in der Übersicht markiert und sollten bei Beträgen, Daten und Namen mit dem Original verglichen werden.
 
@@ -120,7 +135,7 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Browserprüfungen benötigen separat Node.js, Playwright und Chromium. Einen **separaten Testserver** mit `PDF_TOOL_SETTINGS=/tmp/pdf-tool-test-settings.json .venv/bin/python app.py --no-browser --port 8793` starten. Dann nacheinander `node tests/browser.cjs http://127.0.0.1:8793` und `node tests/browser-workflows.cjs http://127.0.0.1:8793` ausführen. Tests erzeugen eigene Dateien und ersetzen Serverzustände. Mit `CHROMIUM_PATH` lässt sich der Standardpfad `/usr/bin/chromium` anpassen.
+Browserprüfungen benötigen separat Node.js, Playwright und Chromium. Einen **separaten Testserver** mit `PDF_TOOL_SETTINGS=/tmp/pdf-tool-test-settings.json .venv/bin/python app.py --no-browser --port 8793` starten. Dann nacheinander `node tests/browser.cjs`, `tests/browser-workflows.cjs`, `tests/browser-tenants.cjs` und `tests/browser-agent-md.cjs`, jeweils mit `http://127.0.0.1:8793`, ausführen. Unter Linux mit `LANG=C.UTF-8`, sonst liest Chromium keine Dateipfade mit Umlauten. Tests erzeugen eigene Dateien und ersetzen Serverzustände. Mit `CHROMIUM_PATH` lässt sich der Standardpfad `/usr/bin/chromium` anpassen.
 
 Mac-Build auf macOS: `python3 -m pip install -r requirements.txt pyinstaller==6.17.0`, `bash packaging/build-macos.sh`, dann `python3 packaging/smoke-macos.py`. GitHub Actions baut native ARM64- und x86_64-Versionen und erstellt einen commitbezogenen Vorschau-Release nur nach erfolgreichen Tests der gepackten Apps. Keine Apple-Zertifikate oder Notarisierungszugänge sind enthalten.
 

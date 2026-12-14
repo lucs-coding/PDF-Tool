@@ -1,21 +1,26 @@
-"""Compact text export for AI agents (Markdown or plain text).
+"""Text for agents (.md): knowledge files for AI agents such as ImmoMind.
 
 Pages with a usable text layer are read directly; scanned pages are read from
 an OCR text page supplied by the caller. Redaction marks and replacement texts
 of the editor are respected, so the text never contains marked content.
+Every page starts with a marker like "--- MV Seite 13 ---" so agents can cite
+paragraph and page. Long exports are split at page boundaries.
 """
 import re
+import datetime
 import unicodedata
 from collections import Counter
 import pymupdf as fitz
 import workflows as wf
 
 REDACTED = '[geschwärzt]'
-FORMATS = ('md', 'txt')
+NO_TEXT = '[kein Text erkannt]'
+SOFT_LIMIT = 140_000   # split above this many characters
+HARD_LIMIT = 150_000   # ImmoMind: maximum characters per knowledge file
+EDGE = .08             # top / bottom share of the page for headers and footers
 
 PAGE_NUMBER = re.compile(r'^(?:-\s*)?(?:seite|page|s\.)?\s*\d{1,4}\s*(?:(?:von|/|of)\s*\d{1,4})?(?:\s*-)?$', re.I)
 LIST_START = re.compile(r'^(?:§|\(?\d{1,3}[.)]\s|\(?[a-zäöü][.)]\s|[-–•·▪*]\s|[☐☑☒□■✓✗]|\d+\.\d+)')
-SECTION = re.compile(r'^(?:§\s*\d+[a-z]?|art(?:ikel)?\.?\s*\d+|\d{1,2}(?:\.\d{1,2})*\.?\s+[A-ZÄÖÜ])\s*\S*', re.I)
 LIGATURES = str.maketrans({'\ufb00': 'ff', '\ufb01': 'fi', '\ufb02': 'fl', '\ufb03': 'ffi', '\ufb04': 'ffl', '\ufb05': 'st', '\ufb06': 'st', '\xad': None, '\u00a0': ' '})
 FILL_LINE = re.compile(r'([_.…·\-–])\1{3,}')
 
@@ -72,45 +77,62 @@ def replacement_lines(page, entry, marks, writer):
 
 
 def page_blocks(page, words, marks=(), edits=(), writer=None):
-    """Group words into blocks of lines in reading order; returns [[line, ...], ...]."""
+    """Blocks of a page in reading order (top to bottom, left to right).
+
+    Returns [{'box': (x0, y0, x1, y1) normalized, 'lines': [str, ...]}].
+    """
     edit_rects = [entry['rect'] for entry in edits]
-    blocks, order = {}, []
+    blocks, used = {}, set()
     for w in words:
         box = rect_in_view(page, w[:4])
         if covered(box, edit_rects):
             continue
-        if w[5] not in blocks:
-            blocks[w[5]] = {'y': box[1], 'lines': {}}
-            order.append(w[5])
-        add_word(blocks[w[5]]['lines'], w[6], REDACTED if covered(box, marks) else w[4])
+        block = blocks.setdefault(w[5], {'box': list(box), 'lines': {}})
+        b = block['box']
+        block['box'] = [min(b[0], box[0]), min(b[1], box[1]), max(b[2], box[2]), max(b[3], box[3])]
+        hidden = [i for i, m in enumerate(marks) if covered(box, [m])]
+        used.update(hidden)
+        block['lines'].setdefault(w[6], []).append((box, REDACTED if hidden else w[4]))
+    # Marks over content that is already gone (e.g. a finished, redacted PDF)
+    # still leave a visible placeholder, inline where a line passes through.
+    for i, m in enumerate(marks):
+        if i in used or covered(m, edit_rects):
+            continue
+        middle = (m[1] + m[3]) / 2
+        target = next((line for block in blocks.values() for line in block['lines'].values()
+                       if min(t[0][1] for t in line) <= middle <= max(t[0][3] for t in line)), None)
+        if target is None:
+            blocks[('mark', i)] = {'box': list(m), 'lines': {0: [(tuple(m), REDACTED)]}}
+        else:
+            pos = next((k for k, t in enumerate(target) if t[0][0] > m[0]), len(target))
+            target.insert(pos, (tuple(m), REDACTED))
     result = []
-    for b in order:
-        lines = [clean(' '.join(tokens)) for tokens in blocks[b]['lines'].values()]
+    for block in blocks.values():
+        lines = []
+        for tokens in block['lines'].values():
+            words = []
+            for _, token in tokens:
+                if not (token == REDACTED and words and words[-1] == REDACTED):
+                    words.append(token)
+            lines.append(clean(' '.join(words)))
         lines = [l for l in lines if l]
         if lines:
-            result.append((blocks[b]['y'], lines))
+            result.append({'box': tuple(block['box']), 'lines': lines})
     for entry in edits:
-        text = replacement_lines(page, entry, marks, writer)
-        if text:
-            y = entry['rect'][1]
-            pos = next((i for i, (by, _) in enumerate(result) if by > y), len(result))
-            result.insert(pos, (y, text))
-    return [lines for _, lines in result]
+        lines = replacement_lines(page, entry, marks, writer)
+        if lines:
+            result.append({'box': tuple(entry['rect']), 'lines': lines})
+    result.sort(key=lambda b: (round(b['box'][1], 3), b['box'][0]))
+    return result
 
 
-def edge_key(line):
-    return re.sub(r'[^a-zäöüß]', '', line.casefold())
+def zone(block):
+    middle = (block['box'][1] + block['box'][3]) / 2
+    return 'top' if middle <= EDGE else 'bottom' if middle >= 1 - EDGE else None
 
 
-def repeated_edges(pages):
-    """Lines that repeat at the top or bottom of many pages (letterheads, footers)."""
-    if len(pages) < 3:
-        return set()
-    counts = Counter()
-    for blocks in pages:
-        lines = [l for b in blocks for l in b]
-        counts.update({edge_key(l) for l in lines[:1] + lines[-1:]})
-    return {k for k, n in counts.items() if n >= 3 and n >= len(pages)*.6}
+def edge_key(text):
+    return re.sub(r'[^a-zäöüß]', '', text.casefold())
 
 
 def join_lines(lines):
@@ -128,73 +150,132 @@ def join_lines(lines):
     return out
 
 
-def heading(line):
-    return len(line) <= 90 and bool(SECTION.match(line)) and not line.endswith((',', ';', '.', ':'))
+def paragraphs(blocks):
+    out = []
+    for block in blocks:
+        lines = block['lines']
+        if out and re.search(r'[A-Za-zÄÖÜäöüß]-$', out[-1]) and lines[0][:1].islower():
+            out[-1] = '\n'.join(join_lines(out[-1].split('\n') + lines))
+        else:
+            out.append('\n'.join(join_lines(lines)))
+    return out
 
 
-def render(pages, fmt='md', title='Dokument', page_markers=True, note=''):
-    if fmt not in FORMATS:
-        raise ValueError('Textformat muss md oder txt sein')
-    edges = repeated_edges(pages)
-    parts = [f'# {title}' if fmt == 'md' else title]
-    if note:
-        parts.append(note)
-    for n, blocks in enumerate(pages):
-        body, total, seen = [], sum(map(len, blocks)), 0
-        for block in blocks:
-            lines = []
-            for line in block:
-                edge = seen == 0 or seen == total-1
-                seen += 1
-                if edge and (PAGE_NUMBER.match(line) or edge_key(line) in edges):
-                    continue
-                lines.append(line)
-            if not lines:
-                continue
-            if fmt == 'md' and heading(lines[0]) and (len(lines) == 1 or len(lines[0]) < 60):
-                body.append('## ' + lines[0])
-                lines = lines[1:]
-            if lines:
-                if body and not body[-1].startswith('## ') and not body[-1].endswith(('.', ':', ';', '!', '?')) and lines[0][:1].islower():
-                    body[-1] = '\n'.join(join_lines(body[-1].split('\n') + lines))
-                else:
-                    body.append('\n'.join(join_lines(lines)))
-        if page_markers and len(pages) > 1:
-            parts.append(f'[Seite {n+1}]')
-        if body:
-            parts.append('\n\n'.join(body))
-    return '\n\n'.join(parts).strip() + '\n'
+def extract(doc, ocr_words, marks=None, edits=None, writer=None):
+    """Read all pages of a document.
 
-
-def document_text(doc, ocr_words, marks=None, edits=None, fmt='md', title='Dokument', page_markers=True, writer=None):
-    """Convert a PDF document to compact text.
-
-    ocr_words(index) must return OCR word tuples for a page without usable text.
+    ocr_words(index) returns OCR word tuples for a page without usable text.
     writer(page, entries) draws replacement texts (app.write_edits) so marks
-    can be applied to them word by word.
-    Returns (text, stats).
+    apply to them word by word. Returns {'pages': [text | None], 'ocr_pages': [n]}.
     """
     marks, edits = marks or {}, edits or {}
-    pages, ocr_pages, empty = [], [], []
+    pages, ocr_pages = [], []
     for n, page in enumerate(doc):
         if wf.has_text(page):
-            words = page.get_text('words', sort=True)
+            words = page.get_text('words')
         else:
             words = ocr_words(n)
             ocr_pages.append(n+1)
-        blocks = page_blocks(page, words, marks.get(str(n), []), edits.get(str(n), []), writer)
-        if not blocks:
-            empty.append(n+1)
-        pages.append(blocks)
-    note = f'Quelle: {title}.pdf · {pages_label(len(doc))}'
-    if ocr_pages:
-        note += f' · Texterkennung (OCR) auf Seite {compact_ranges(ocr_pages)}, Fehler möglich'
-    if empty:
-        note += f' · ohne erkannten Text: Seite {compact_ranges(empty)}'
-    if fmt == 'md':
-        note = '> ' + note
-    text = render(pages, fmt, title, page_markers, note)
-    return text, {'pages': len(doc), 'ocr_pages': ocr_pages, 'empty_pages': empty, 'characters': len(text)}
+        pages.append(page_blocks(page, words, marks.get(str(n), []), edits.get(str(n), []), writer))
+    # Headers / footers: same text in the top or bottom 8 % on at least half
+    # of the pages (and on at least two). Digits are ignored, so running page
+    # numbers inside a footer do not prevent the match.
+    counts = Counter()
+    for blocks in pages:
+        counts.update({(zone(b), edge_key(' '.join(b['lines']))) for b in blocks if zone(b)})
+    repeated = {k for k, c in counts.items() if k[1] and c >= 2 and c >= len(pages) / 2}
+    texts = []
+    for blocks in pages:
+        kept = []
+        for b in blocks:
+            if zone(b):
+                if (zone(b), edge_key(' '.join(b['lines']))) in repeated:
+                    continue
+                b = dict(b, lines=[l for l in b['lines'] if not PAGE_NUMBER.match(l)])
+                if not b['lines']:
+                    continue
+            kept.append(b)
+        texts.append('\n\n'.join(paragraphs(kept)) or None)
+    return {'pages': texts, 'ocr_pages': ocr_pages}
+
+
+def doc_code(index):
+    return 'MV' if index == 0 else f'NT{index}'
+
+
+def valid_code(code):
+    code = re.sub(r'\s+', ' ', str(code or '')).strip()
+    if not code or len(code) > 20 or '-' * 3 in code:
+        raise ValueError('Dokumentkürzel: 1–20 Zeichen, z. B. MV oder NT1')
+    return code
+
+
+def build(documents, title, date=None, soft=SOFT_LIMIT, hard=HARD_LIMIT):
+    """Markdown parts for one document or several merged documents.
+
+    documents: [{'title', 'code', 'name', 'pages': [text | None], 'ocr_pages': [n]}
+                | {'title', 'name', 'error'}]
+    Returns a list of part texts, each at most `hard` characters.
+    """
+    date = date or datetime.date.today().strftime('%d.%m.%Y')
+    merged = len(documents) > 1
+    names = ', '.join(d['name'] for d in documents)
+    total = sum(len(d.get('pages', [])) for d in documents)
+    ocr = sum(len(d.get('ocr_pages', [])) for d in documents)
+
+    def header(x, y):
+        line = f'Quelle: {names} · Seiten: {total} · Export: {date} · OCR-Seiten: {ocr}'
+        return f'# {title}\n{line}' + (f' · Teil {x} von {y}' if y > 1 else '')
+
+    room = soft - len(header(99, 99)) - 400
+    units = []  # (document index, text)
+    for i, d in enumerate(documents):
+        if d.get('error'):
+            units.append((i, f'[FEHLER: Datei konnte nicht gelesen werden ({d["error"]}). Inhalt fehlt.]'))
+            continue
+        code = valid_code(d.get('code'))
+        for n, text in enumerate(d['pages'], 1):
+            marker, text = f'--- {code} Seite {n} ---', text or NO_TEXT
+            chunk = ''
+            for para in text.split('\n\n'):
+                while len(para) > room:  # extreme single paragraph: cut hard
+                    units.append((i, f'{marker}\n\n{para[:room]}'))
+                    para, marker = para[room:], f'--- {code} Seite {n} (Fortsetzung) ---'
+                if chunk and len(chunk) + len(para) + 2 > room:
+                    units.append((i, f'{marker}\n\n{chunk}'))
+                    chunk, marker = '', f'--- {code} Seite {n} (Fortsetzung) ---'
+                chunk = f'{chunk}\n\n{para}' if chunk else para
+            units.append((i, f'{marker}\n\n{chunk}'))
+
+    parts, current, size, last_doc = [], [], 0, None
+    for i, text in units:
+        section = ''
+        if merged and i != last_doc:
+            started = any(j == i for p in parts for j, _ in p) or any(j == i for j, _ in current)
+            section = f'## {documents[i]["title"]}' + (' (Fortsetzung)' if started else '')
+        addition = len(section) + len(text) + 4
+        if current and size + addition > room:
+            parts.append(current)
+            current, size = [], 0
+            if merged:
+                section = f'## {documents[i]["title"]}' + (' (Fortsetzung)' if any(j == i for p in parts for j, _ in p) else '')
+                addition = len(section) + len(text) + 4
+        current.append((i, (section + '\n\n' if section else '') + text))
+        size += addition
+        last_doc = i
+    if current or not parts:
+        parts.append(current)
+    result = []
+    for x, part in enumerate(parts, 1):
+        text = '\n\n'.join([header(x, len(parts))] + [t for _, t in part]) + '\n'
+        if len(text) > hard:
+            raise ValueError('Textteil überschreitet die Zeichengrenze')
+        result.append(text)
+    return result
+
+
+def part_names(stem, count):
+    return [f'{stem}.md'] if count == 1 else [f'{stem}_Teil{n}.md' for n in range(1, count + 1)]
 
 
 def pages_label(n):
@@ -212,59 +293,21 @@ def compact_ranges(numbers):
     return ', '.join(out)
 
 
-def combine_group(name, documents, fmt='md'):
-    """One file per tenant: all documents in the given order, clearly separated.
-
-    documents: [{'name', 'text'} | {'name', 'error'}] as produced by document_text.
-    """
-    if fmt not in FORMATS:
-        raise ValueError('Textformat muss md oder txt sein')
-    names = [d['name'] for d in documents]
-    failed = [d['name'] for d in documents if d.get('error')]
-    if fmt == 'md':
-        parts = [f'# Mieter / Gruppe: {name}',
-                 f'> {len(documents)} Dokumente in dieser Reihenfolge: ' + ' → '.join(names) +
-                 '. Spätere Dokumente (z. B. Nachträge) können frühere Regelungen ändern.']
-    else:
-        parts = [f'MIETER / GRUPPE: {name}',
-                 f'{len(documents)} Dokumente in dieser Reihenfolge: ' + ' -> '.join(names) +
-                 '. Spätere Dokumente (z. B. Nachträge) können frühere Regelungen ändern.']
-    if failed:
-        warning = 'ACHTUNG: Nicht gelesen, Inhalt fehlt: ' + ', '.join(failed)
-        parts.append(f'> **{warning}**' if fmt == 'md' else warning)
-    for n, doc in enumerate(documents, 1):
-        title = f'Dokument {n} von {len(documents)}: {doc["name"]}'
-        if doc.get('error'):
-            body = f'FEHLER: Datei konnte nicht gelesen werden ({doc["error"]}). Inhalt fehlt.'
-        else:
-            lines = doc['text'].strip().split('\n')
-            if lines and (lines[0].startswith('# ') or fmt == 'txt'):
-                lines = lines[1:]  # the document title is replaced by the section title
-            if fmt == 'md':
-                lines = ['#' + l if l.startswith('## ') else l for l in lines]
-            body = '\n'.join(lines).strip()
-        if fmt == 'md':
-            parts.append(f'## {title}\n\n{body}')
-        else:
-            parts.append(f'{"=" * 60}\n{title}\n{"=" * 60}\n\n{body}')
-    return '\n\n'.join(parts) + '\n'
-
-
-def overview(groups, fmt='md'):
+def overview(groups):
     """Index of all tenants with documents, page counts and OCR hints."""
-    md = fmt == 'md'
     total = sum(len(g['documents']) for g in groups)
-    out = ['# Übersicht' if md else 'ÜBERSICHT', f'{len(groups)} Mieter / Gruppen · {total} Dokumente']
+    out = ['# Übersicht', f'{len(groups)} Mieter / Gruppen · {total} Dokumente']
     for g in groups:
-        out.append(f'## {g["name"]}' if md else f'\n{g["name"]}')
+        out.append(f'\n## {g["name"]}')
         for d in g['documents']:
             if d.get('error'):
                 info = f'FEHLER: {d["error"]}'
             else:
-                info = pages_label(d.get('pages', '?'))
+                info = f'Kürzel {d.get("code", "?")} · ' + pages_label(len(d.get('pages', [])))
                 if d.get('ocr_pages'):
                     info += f' · OCR auf Seite {compact_ranges(d["ocr_pages"])} – Zahlen/Namen prüfen'
-                if d.get('empty_pages'):
-                    info += f' · ohne Text: Seite {compact_ranges(d["empty_pages"])}'
+                empty = [n for n, t in enumerate(d.get('pages', []), 1) if not t]
+                if empty:
+                    info += f' · {NO_TEXT}: Seite {compact_ranges(empty)}'
             out.append(f'- {d["name"]}: {info}')
     return '\n'.join(out) + '\n'

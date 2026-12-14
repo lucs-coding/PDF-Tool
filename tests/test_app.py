@@ -266,5 +266,75 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(json.loads(self.post('/search', {'term': 'SECRET', 'edits': edits})), {})
 
 
+    # Text für Agenten (.md)
+    def agent_pdf(self, pages=3, footer=True, blank=None, filler=0):
+        with fitz.open() as doc:
+            for n in range(1, pages+1):
+                page = doc.new_page()
+                if blank == n:
+                    continue
+                page.insert_text((60, 100), f'Seite-{n}-Inhalt: Der Mieter trägt die Instand-\nhaltung gemäß § 14.3 des Vertrags.', fontsize=11)
+                page.insert_text((60, 160), 'SECRET Alice Example', fontsize=11)
+                if filler:
+                    page.insert_textbox(fitz.Rect(40, 200, 560, 790), ' '.join(f'Wort{n}x{i}' for i in range(filler)), fontsize=3)
+                if footer:
+                    page.insert_text((250, 815), f'Mietvertrag Muster · Seite {n} von {pages}', fontsize=8)
+            return doc.tobytes()
+
+    def agent_text(self, **body):
+        files = json.loads(self.post('/text', body))['files']
+        return files
+
+    def test_agent_md_page_markers_in_order(self):
+        self.post('/load', self.agent_pdf(3), True)
+        text = self.agent_text(code='NT1')[0]['text']
+        markers = [line for line in text.split('\n') if line.startswith('---')]
+        self.assertEqual(markers, ['--- NT1 Seite 1 ---', '--- NT1 Seite 2 ---', '--- NT1 Seite 3 ---'])
+        self.assertLess(text.index('Seite-1-Inhalt'), text.index('--- NT1 Seite 2 ---'))
+        self.assertLess(text.index('--- NT1 Seite 3 ---'), text.index('Seite-3-Inhalt'))
+
+    def test_agent_md_redacted_word_missing(self):
+        self.post('/load', self.agent_pdf(1), True)
+        marks = json.loads(self.post('/search', {'term': 'SECRET'}))
+        text = self.agent_text(marks=marks, require_review=True, reviewed_pages=[0])[0]['text']
+        self.assertNotIn('SECRET', text)
+        self.assertIn('[geschwärzt] Alice Example', text)
+
+    def test_agent_md_hyphenation_and_paragraph_numbers(self):
+        self.post('/load', self.agent_pdf(1), True)
+        text = self.agent_text()[0]['text']
+        self.assertIn('Der Mieter trägt die Instandhaltung gemäß § 14.3 des Vertrags.', text)
+
+    def test_agent_md_repeated_footer_removed(self):
+        self.post('/load', self.agent_pdf(3), True)
+        text = self.agent_text()[0]['text']
+        self.assertNotIn('Mietvertrag Muster', text)
+        self.assertNotIn('von 3', text)
+
+    def test_agent_md_split_at_page_markers(self):
+        self.post('/load', self.agent_pdf(40, filler=1700), True)
+        files = self.agent_text(name='Lang.pdf')
+        total = sum(len(f['text']) for f in files)
+        self.assertGreater(total, 140_000)
+        self.assertGreater(len(files), 1)
+        self.assertEqual([f['name'] for f in files], [f'Lang_Teil{n}.md' for n in range(1, len(files)+1)])
+        pages = []
+        for n, f in enumerate(files, 1):
+            self.assertLessEqual(len(f['text']), 150_000)
+            head, body = f['text'].split('\n', 2)[1], f['text'].split('\n', 2)[2]
+            self.assertTrue(head.endswith(f'Teil {n} von {len(files)}'))
+            self.assertTrue(body.lstrip('\n').startswith('--- MV Seite '))
+            pages += [int(line.split()[3]) for line in f['text'].split('\n') if line.startswith('--- MV Seite')]
+        self.assertEqual(pages, list(range(1, 41)))
+
+    def test_agent_md_page_without_text(self):
+        self.post('/load', self.agent_pdf(3, blank=2), True)
+        result = json.loads(self.post('/text', {'dpi': 150}))
+        text = result['files'][0]['text']
+        self.assertIn('--- MV Seite 2 ---\n\n[kein Text erkannt]', text)
+        self.assertEqual(result['empty_pages'], [2])
+        self.assertIn('OCR-Seiten: 1', text)
+
+
 if __name__ == '__main__':
     unittest.main()

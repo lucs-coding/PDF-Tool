@@ -42,19 +42,19 @@ $('tenantGrouping').onchange=()=>{for(let item of tenantItems)item.group=tenantG
 $('tenantClear').onclick=()=>{if(busy)return;tenantItems=[];renderTenants();$('tenantProgress').textContent='Liste geleert.'};
 $('tenantRun').onclick=()=>run(async()=>{
  if(!tenantItems.length)throw Error('Zuerst einen Ordner oder PDFs hinzufügen.');
- let ordered=tenantSorted(),fmt=$('textFormat').value,groups=[],failed=0,ocr=0;
+ let ordered=tenantSorted(),groups=[],failed=0,ocr=0;
  for(let [i,item] of ordered.entries()){
   const began=Date.now(),update=()=>{$('tenantProgress').textContent=`${i+1}/${ordered.length} · ${item.group}: ${item.file.name} · ${Math.floor((Date.now()-began)/1000)} s`};
-  update();let timer=setInterval(update,1000),doc={name:item.file.name};item.status='Läuft';renderTenants();
+  update();let timer=setInterval(update,1000),doc={name:item.file.name,title:item.file.name.replace(/\.pdf$/i,''),code:item.order===1?'MV':`NT${item.order-1}`};item.status='Läuft';renderTenants();
   try{
-   let options={format:fmt,page_markers:$('textMarkers').checked,dpi:Number($('tenantDpi').value),name:item.file.name};
+   let options={dpi:Number($('tenantDpi').value)};
    let r=await fetch('/text/file',{method:'POST',headers:{'X-Token':token,'X-Options':encodeURIComponent(JSON.stringify(options))},body:item.file}),j=await r.json();
    if(!r.ok)throw Error(j.error||'Umwandlung fehlgeschlagen');
-   Object.assign(doc,{text:j.text,pages:j.pages,ocr_pages:j.ocr_pages,empty_pages:j.empty_pages});if(j.ocr_pages.length)ocr++;
-   item.status=j.ocr_pages.length?`Fertig · OCR S. ${j.ocr_pages.join(', ')}`:'Fertig';
+   Object.assign(doc,{pages:j.pages,ocr_pages:j.ocr_pages});if(j.ocr_pages.length)ocr++;
+   item.status=`${doc.code} · `+(j.ocr_pages.length?`Fertig · OCR S. ${j.ocr_pages.join(', ')}`:'Fertig');
   }catch(e){doc.error=e.message;item.status=`Fehler: ${e.message}`;failed++}finally{clearInterval(timer)}
   let group=groups.find(g=>g.name===item.group);if(!group)groups.push(group={name:item.group,documents:[]});group.documents.push(doc);renderTenants();
  }
- downloadBlob(await(await api('/text/zip',{groups,format:fmt})).blob(),'Mieter-Texte.zip');
+ downloadBlob(await(await api('/text/zip',{groups})).blob(),'Mieter-Texte.zip');
  $('tenantProgress').textContent=`${groups.length} Mieterdateien erstellt aus ${ordered.length} PDFs${ocr?` · ${ocr} mit OCR (Zahlen und Namen prüfen)`:''}${failed?` · ${failed} Fehler: Diese fehlen in den Dateien und sind dort markiert.`:''}`;
 });
