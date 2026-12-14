@@ -1,11 +1,13 @@
 import io, json, secrets, threading, webbrowser, math, argparse
 import unicodedata
+import re
 import os
 import html
 import zipfile
 import shutil
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, unquote
 import workflows as wf
+import textexport
 from contextlib import contextmanager
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -211,6 +213,65 @@ def add_ocr_layer(page, dpi):
         page.set_rotation(rotation)
 
 
+def ocr_dpi(page, dpi):
+    if type(dpi) is not int or dpi not in (150, 200, 300):
+        raise ValueError('OCR-Auflösung muss 150, 200 oder 300 dpi sein')
+    pixel_area = page.rect.width * page.rect.height * (dpi / 72) ** 2
+    effective = min(dpi, int(dpi * math.sqrt(12_000_000 / max(1, pixel_area))))
+    if effective < 72:
+        raise ValueError('Seite zu groß für OCR. Bitte Seitengröße verkleinern.')
+    return effective
+
+def page_ocr(page, dpi):
+    """OCR text page of one page; rotation is reset so coordinates match words."""
+    tessdata = Path(__file__).resolve().with_name('tessdata')
+    if not all((tessdata / (lang + '.traineddata')).is_file() for lang in ('deu','eng')):
+        raise ValueError('OCR-Sprachmodelle fehlen im Ordner tessdata.')
+    rotation = page.rotation
+    try:
+        page.set_rotation(0)
+        with model_directory(tessdata.parent) as model_path:
+            return page.get_textpage_ocr(language='deu+eng', dpi=ocr_dpi(page, dpi), full=True, tessdata=model_path)
+    finally:
+        page.set_rotation(rotation)
+
+def ocr_textpage(index, dpi):
+    if index not in OCR_CACHE or OCR_CACHE[index][2] != dpi:
+        # Keep the page object alive: the text page only references it weakly.
+        page = DOCUMENT[index]
+        OCR_CACHE[index] = (page, page_ocr(page, dpi), dpi)
+    return OCR_CACHE[index][1]
+
+def text_options(req):
+    fmt = req.get('format', 'md')
+    if fmt not in textexport.FORMATS:
+        raise ValueError('Textformat muss md oder txt sein')
+    dpi = req.get('dpi', 200)
+    if type(dpi) is not int or dpi not in (150, 200, 300):
+        raise ValueError('OCR-Auflösung muss 150, 200 oder 300 dpi sein')
+    title = re.sub(r'\.pdf$', '', wf.safe_name(req.get('name') or 'Dokument'), flags=re.I) or 'Dokument'
+    return fmt, dpi, title, bool(req.get('page_markers', True))
+
+def text_zip(files):
+    if not isinstance(files, list) or not files or len(files) > 20:
+        raise ValueError('Keine Texte zum Packen')
+    result, used = io.BytesIO(), set()
+    with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for item in files:
+            if not isinstance(item, dict) or not isinstance(item.get('text'), str):
+                raise ValueError('Ungültiger Textinhalt')
+            name = wf.safe_name(item.get('name') or 'Dokument.md')
+            stem, dot, ext = name.rpartition('.')
+            if not dot or ext.lower() not in textexport.FORMATS:
+                stem, ext = name, 'md'
+            candidate, number = f'{stem}.{ext}', 2
+            while candidate.casefold() in used:
+                candidate, number = f'{stem}-{number}.{ext}', number + 1
+            used.add(candidate.casefold())
+            archive.writestr(candidate, item['text'])
+    return result.getvalue()
+
+
 def export_lossless(doc, marks, edits, searchable, dpi, stats, skip_existing):
     # Preserve original image streams and vector artwork. Ambiguous interactive
     # appearances are refused, never silently rasterized in this profile.
@@ -363,6 +424,15 @@ class Handler(BaseHTTPRequestHandler):
                 OCR_CACHE.clear()
                 PAGE_UNDO.clear()
                 return self.reply(json.dumps({'pages':len(DOCUMENT)}).encode())
+            if route == '/text/file':
+                options = json.loads(unquote(self.headers.get('X-Options') or '{}'))
+                fmt, dpi, title, markers = text_options(options)
+                with wf.open_pdf(raw) as doc:
+                    validate_edits(doc, options.get('edits', {}))
+                    text, stats = textexport.document_text(doc, lambda n: (lambda page: page_ocr(page, dpi).extractWORDS())(doc[n]), options.get('marks', {}), options.get('edits', {}), fmt, title, markers)
+                return self.reply(json.dumps(dict(stats, text=text)).encode())
+            if route == '/text/zip':
+                return self.reply(text_zip(json.loads(raw).get('files')), 'application/zip')
             if self.path == '/load':
                 doc = fitz.open(stream=raw, filetype='pdf')
                 if doc.needs_pass:
@@ -447,27 +517,8 @@ class Handler(BaseHTTPRequestHandler):
                 if req.get('skip_existing',False) and wf.has_text(DOCUMENT[index]):
                     return self.reply(json.dumps({'characters':len(DOCUMENT[index].get_text()),'dpi':0,'skipped':True}).encode())
                 dpi = req.get('dpi', 200)
-                if type(dpi) is not int or dpi not in (150, 200, 300):
-                    raise ValueError('OCR-Auflösung muss 150, 200 oder 300 dpi sein')
-                rect = DOCUMENT[index].rect
-                pixel_area = rect.width * rect.height * (dpi / 72) ** 2
-                effective_dpi = min(dpi, int(dpi * math.sqrt(12_000_000 / max(1, pixel_area))))
-                if effective_dpi < 72:
-                    raise ValueError('Seite zu groß für OCR. Bitte Seitengröße verkleinern.')
-                if index not in OCR_CACHE or OCR_CACHE[index][2] != dpi:
-                    tessdata = Path(__file__).resolve().with_name('tessdata')
-                    if not all((tessdata / (lang + '.traineddata')).is_file() for lang in ('deu','eng')):
-                        raise ValueError('OCR-Sprachmodelle fehlen im Ordner tessdata.')
-                    ocr_page = DOCUMENT[index]
-                    rotation = ocr_page.rotation
-                    try:
-                        ocr_page.set_rotation(0)
-                        with model_directory(tessdata.parent) as model_path:
-                            textpage = ocr_page.get_textpage_ocr(
-                                language='deu+eng', dpi=effective_dpi, full=True, tessdata=model_path)
-                        OCR_CACHE[index] = (ocr_page, textpage, dpi)
-                    finally:
-                        ocr_page.set_rotation(rotation)
+                effective_dpi = ocr_dpi(DOCUMENT[index], dpi)
+                ocr_textpage(index, dpi)
                 text = OCR_CACHE[index][1].extractText()
                 return self.reply(json.dumps({'characters':len(text), 'dpi':effective_dpi}).encode())
             if self.path == '/search':
@@ -503,6 +554,12 @@ class Handler(BaseHTTPRequestHandler):
                                 rects.append([max(0,r.x0/p.rect.width),max(0,r.y0/p.rect.height),min(1,r.x1/p.rect.width),min(1,r.y1/p.rect.height)])
                     if rects: hits[str(n)]=rects
                 return self.reply(json.dumps(hits).encode())
+            if self.path == '/text':
+                edits = req.get('edits', {})
+                validate_edits(DOCUMENT, edits)
+                fmt, dpi, title, markers = text_options(req)
+                text, stats = textexport.document_text(DOCUMENT, lambda n: ocr_textpage(n, dpi).extractWORDS(), req.get('marks', {}), edits, fmt, title, markers)
+                return self.reply(json.dumps(dict(stats, text=text)).encode())
             if self.path == '/export':
                 require_review(req)
                 return self.reply(export_pdf(DOCUMENT, req['marks'], req.get('searchable', False), req.get('profile', 'standard'), req.get('edits', {}),req.get('dpi',200),req.get('skip_existing',False)), 'application/pdf')
