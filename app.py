@@ -340,8 +340,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
     def do_GET(self):
         if self.headers.get('Host') != f'127.0.0.1:{self.server.server_port}': return self.reply(b'{}', status=403)
-        if self.path == '/workflows.js':
-            return self.reply(Path(__file__).with_name('workflows.js').read_bytes(),'text/javascript; charset=utf-8')
+        if self.path in ('/workflows.js', '/tenants.js'):
+            return self.reply(Path(__file__).with_name(self.path[1:]).read_bytes(),'text/javascript; charset=utf-8')
         if self.path != '/': return self.reply(b'{}', status=404)
         html = Path(__file__).with_name('index.html').read_text(encoding='utf-8').replace('__TOKEN__', TOKEN)
         self.reply(html.encode(), 'text/html; charset=utf-8')

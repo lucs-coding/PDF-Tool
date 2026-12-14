@@ -9,7 +9,7 @@ python3 packaging/collect-licenses.py
 python3 -m PyInstaller --noconfirm --clean --windowed --name PDF-Tool \
   --osx-bundle-identifier de.pdf-tool.local \
   --add-data 'README.md:.' --add-data 'packaging/NOTICE.txt:.' --add-data 'packaging/generated-licenses:licenses' \
-  --add-data 'index.html:.' --add-data 'workflows.js:.' --add-data 'tessdata:tessdata' \
+  --add-data 'index.html:.' --add-data 'workflows.js:.' --add-data 'tenants.js:.' --add-data 'tessdata:tessdata' \
   --collect-all pymupdf --collect-all PIL app.py
 codesign --verify --deep --strict dist/PDF-Tool.app
 stage="$(mktemp -d)"

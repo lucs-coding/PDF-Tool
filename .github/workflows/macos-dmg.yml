@@ -8,6 +8,7 @@ on:
       - 'workflows.py'
       - 'textexport.py'
       - 'workflows.js'
+      - 'tenants.js'
       - 'index.html'
       - 'requirements.txt'
       - 'tessdata/**'
