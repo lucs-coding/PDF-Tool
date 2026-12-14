@@ -194,3 +194,48 @@ class WorkflowTests(unittest.TestCase):
         with fitz.open(stream=data,filetype='pdf') as doc:
             self.assertIn('SECRET',doc[0].get_text())
             self.assertEqual(doc.extract_image(doc[0].get_images()[0][0])['image'],image)
+
+    def test_batch_markdown_merged_with_codes(self):
+        session=self.new_batch(profile='compact',skip_existing=True,markdown=True,merge_markdown=True,merge_title='Mieter Müller')
+        for key,code,name in (('a','MV','Mietvertrag.pdf'),('b','NT1','Nachtrag 1.pdf')):
+            meta=json.loads(self.batch(session,'load',self.fixture(),id=key,name=name))
+            self.batch(session,'prepare',{'mode':'export','marks':{},'reviewed_pages':[],'text':{'code':code}})
+            for _ in range(meta['pages']):
+                self.batch(session,'step')
+            report=json.loads(self.batch(session,'finish'))
+            self.assertGreater(report['md_zeichen'],0)
+            self.assertEqual(report['md_teile'],1)
+        with zipfile.ZipFile(io.BytesIO(self.batch(session,'zip',{'order':['a','b']}))) as z:
+            names=z.namelist()
+            self.assertIn('Text für Agenten/Mietvertrag.md',names)
+            self.assertIn('Text für Agenten/Nachtrag 1.md',names)
+            merged=z.read('Text für Agenten/Mieter Müller.md').decode()
+            report=z.read('Ergebnisbericht.csv').decode()
+        self.assertTrue(merged.startswith('# Mieter Müller\nQuelle: Mietvertrag.pdf, Nachtrag 1.pdf · Seiten: 2'))
+        self.assertEqual([l for l in merged.split('\n') if l.startswith('## ')],['## Mietvertrag','## Nachtrag 1'])
+        self.assertLess(merged.index('--- MV Seite 1 ---'),merged.index('--- NT1 Seite 1 ---'))
+        self.assertIn('md_zeichen;md_teile',report)
+
+    def test_batch_markdown_redactions_short_text_and_merge_only(self):
+        session=self.new_batch(profile='standard',skip_existing=True,markdown=False,merge_markdown=True)
+        meta=json.loads(self.batch(session,'load',self.fixture(),id='a',name='Vertrag.pdf'))
+        self.post('/load',self.fixture(),True)
+        marks=json.loads(self.post('/search',{'term':'SECRET'}))
+        self.batch(session,'prepare',{'mode':'export','marks':marks,'reviewed_pages':[0]})
+        for _ in range(meta['pages']):
+            self.batch(session,'step')
+        self.batch(session,'finish')
+        with fitz.open() as short:
+            short.new_page().insert_text((60,100),'850 EUR',fontsize=12)
+            data=short.tobytes()
+        meta=json.loads(self.batch(session,'load',data,id='b',name='Kurz.pdf'))
+        self.batch(session,'prepare',{'mode':'export','marks':{},'reviewed_pages':[],'text':{'code':'NT1'}})
+        self.batch(session,'step')
+        self.batch(session,'finish')
+        with zipfile.ZipFile(io.BytesIO(self.batch(session,'zip',{}))) as z:
+            md=[n for n in z.namelist() if n.endswith('.md')]
+            self.assertEqual(md,['Text für Agenten/Zusammengeführte Dokumente.md'])
+            merged=z.read(md[0]).decode()
+        self.assertNotIn('SECRET',merged)
+        self.assertIn('--- MV Seite 1 ---\n\n[geschwärzt]\n\nAlice Example',merged)
+        self.assertIn('--- NT1 Seite 1 ---\n\n850 EUR',merged)
