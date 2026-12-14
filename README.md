@@ -58,6 +58,17 @@ Die Umwandlung entfernt wiederkehrende Kopf-/Fußzeilen und Seitenzahlen, führt
 
 Schwärzungen erscheinen als `[geschwärzt]`, Textänderungen mit dem Ersatztext; wie beim PDF-Export müssen geänderte Seiten zuerst freigegeben sein. OCR kann Zeichen verwechseln (z. B. Beträge, Daten, Umlaute): wichtige Angaben im Original prüfen. Tabellen werden als Fließtext ausgegeben, Bilder, Unterschriften und Layout nicht.
 
+### Mietverträge pro Mieter zusammenführen
+
+Für viele Verträge in verschiedenen Ordnern (z. B. Mietvertrag + Nachtrag 1 + Nachtrag 2 je Mieter) oben „Mietverträge pro Mieter zusammenführen“ öffnen:
+
+1. „Ordner wählen“ (mit allen Unterordnern) oder Ordner / PDFs hineinziehen. Es gibt kein Limit von 20 Dateien.
+2. Gruppierung wählen: nach Ordner der Datei (Standard), nach erstem Unterordner oder nach Dateiname bis „_“ / „ - “. In der Tabelle lässt sich die Gruppe (Mieter) jeder Datei umbenennen; gleiche Namen werden zusammengeführt.
+3. Die Reihenfolge wird automatisch gesetzt: Mietvertrag / MV → Nachträge / Änderungen (Nachtrag 2 vor Nachtrag 10) → Anlagen / Protokolle → Sonstiges. Über „Nr.“ änderbar.
+4. „Pro Mieter als Text zusammenführen (ZIP)“: eine Datei pro Mieter mit allen Dokumenten nacheinander („Dokument 1 von 3: …“) und einem Hinweis, dass spätere Nachträge frühere Regelungen ändern können. Dazu `_Übersicht` mit Seiten, OCR-Seiten und Fehlern je Datei.
+
+Nicht lesbare Dateien stoppen den Lauf nicht, stehen aber in der Mieterdatei deutlich als fehlend. Scans werden standardmäßig mit 300 dpi erkannt; OCR-Seiten sind in der Übersicht markiert und sollten bei Beträgen, Daten und Namen mit dem Original verglichen werden.
+
 ## Stapel mit 10–20 PDFs
 
 Mehrere PDFs hineinziehen oder „PDFs zum Stapel hinzufügen“ nutzen. Maximal 20 Dateien, je 150 MB und zusammen 500 MB. Nur eine Quelle wird gleichzeitig verarbeitet. Der Stapel ist unabhängig von der aktuell geöffneten Einzeldatei.
