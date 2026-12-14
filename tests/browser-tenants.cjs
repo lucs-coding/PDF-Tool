@@ -17,6 +17,8 @@ const {execFileSync} = require('node:child_process');
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try{
   const page=await browser.newPage({acceptDownloads:true});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  // The UI groups controls into views/tabs; open the one holding the target like a user would.
+  for(const m of ['click','fill','selectOption','check','uncheck']){const orig=page[m].bind(page);page[m]=async(sel,...args)=>{await page.evaluate(s=>{let el=document.querySelector(s);if(el&&typeof revealControl==='function')revealControl(el)},sel).catch(()=>{});return orig(sel,...args)}}
   await page.goto(process.argv[2]||'http://127.0.0.1:8766');
   await page.click('#tenantPanel summary');
   await page.setInputFiles('#tenantFolder',temp);

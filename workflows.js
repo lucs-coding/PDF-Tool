@@ -70,10 +70,11 @@ function queueFiles(files){
  if(batchQueue.reduce((n,e)=>n+e.file.size,0)+files.reduce((n,f)=>n+f.size,0)>500*1024*1024)throw Error('Maximal 500 MB pro Stapel.');
  for(let file of files){if(file.size>150*1024*1024||(!/\.pdf$/i.test(file.name)&&file.type!=='application/pdf'))throw Error('Nur PDFs bis 150 MB pro Datei.');}
  for(let file of files)batchQueue.push({id:String(++queueSequence),file,status:'Wartet',pages:0,marks:{},edits:{},approvals:{},suggestions:[],preparedTerms:null,report:null,error:''});
- $('batchPanel').open=true;renderBatch();$('batchProgress').textContent=`${batchQueue.length} PDFs im Stapel. OCR-Stapel starten oder mit Suchliste zuerst Treffer vorbereiten.`;
+ showView('batch');renderBatch();$('batchProgress').textContent=`${batchQueue.length} PDFs im Stapel. OCR-Stapel starten oder mit Suchliste zuerst Treffer vorbereiten.`;
 }
 function handleFiles(files,asBatch=false){try{if(asBatch||files.length>1)queueFiles(files);else run(()=>loadFile(files[0]))}catch(e){status(e.message);$('batchProgress').textContent=e.message}}
 $('file').onchange=()=>{let files=[...$('file').files];$('file').value='';handleFiles(files)};
+$('fileAgain').onchange=()=>{let files=[...$('fileAgain').files];$('fileAgain').value='';handleFiles(files)};
 $('batchFiles').onchange=()=>{handleFiles([...$('batchFiles').files],true);$('batchFiles').value=''};
 window.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drop-active');if(busy)return;handleFiles([...e.dataTransfer.files],!!e.target.closest('#batchPanel'))});
 // Replace the original one-file drop callback to avoid processing twice.
@@ -96,7 +97,7 @@ $('batchSaveReview').onclick=()=>run(async()=>{
  if(editSelection)throw Error('Offene Textänderung zuerst übernehmen.');
  if(approvedPages().length!==changedPages().length)throw Error('Alle geänderten Seiten zuerst freigeben.');
  let entry=batchQueue.find(e=>e.id===activeBatchItem);if(!entry)throw Error('Stapeldatei nicht mehr vorhanden.');
- let source=await(await api('/source',{})).blob();entry.file=new File([source],entry.file.name,{type:'application/pdf'});entry.pages=count;entry.marks=JSON.parse(JSON.stringify(marks));entry.edits=JSON.parse(JSON.stringify(edits));entry.approvals={...reviewed};entry.status='Freigegeben';entry.error='';renderBatch();status('Freigegebene Änderungen in den Stapel übernommen.');
+ let source=await(await api('/source',{})).blob();entry.file=new File([source],entry.file.name,{type:'application/pdf'});entry.pages=count;entry.marks=JSON.parse(JSON.stringify(marks));entry.edits=JSON.parse(JSON.stringify(edits));entry.approvals={...reviewed};entry.status='Freigegeben';entry.error='';renderBatch();showView('batch');status('Freigegebene Änderungen in den Stapel übernommen.');$('batchProgress').textContent=`${entry.file.name}: Änderungen übernommen.`;
 });
 async function processBatch(mode,retryOnly=false){
  if(!batchQueue.length)throw Error('Zuerst PDFs zum Stapel hinzufügen.');
@@ -137,7 +138,7 @@ $('batchClear').onclick=()=>run(async()=>{await api('/batch/reset',{options:batc
 $('mergeQueue').onclick=()=>run(async()=>{
  if(batchQueue.length<2)throw Error('Zum Zusammenführen mindestens zwei Dateien hinzufügen.');
  await api('/merge/start',{});for(let [i,entry] of batchQueue.entries()){$('batchProgress').textContent=`Zusammenführen ${i+1}/${batchQueue.length}: ${entry.file.name}`;await api('/merge/add',entry.file,true)}
- let result=await(await api('/merge/finish',{})).json();resetEditorState(result.pages,'Zusammengefuehrt.pdf',batchQueue.reduce((n,e)=>n+e.file.size,0));await show();status('Dateien in Listenreihenfolge zusammengeführt. Einzeldatei-Markierungen werden dabei nicht übernommen; die gemeinsame PDF jetzt prüfen / bearbeiten und speichern.');
+ let result=await(await api('/merge/finish',{})).json();resetEditorState(result.pages,'Zusammengefuehrt.pdf',batchQueue.reduce((n,e)=>n+e.file.size,0));await show();showView('edit');status('Dateien in Listenreihenfolge zusammengeführt. Einzeldatei-Markierungen werden dabei nicht übernommen; die gemeinsame PDF jetzt prüfen / bearbeiten und speichern.');
 });
 function renderPresets(){let selected=$('preset').value;$('preset').replaceChildren(new Option('Vorlage wählen',''));for(let [i,preset] of [...builtinPresets,...savedPresets].entries())$('preset').append(new Option(preset.name,String(i)));$('preset').value=selected}
 $('loadPreset').onclick=()=>{if(busy)return;let preset=[...builtinPresets,...savedPresets][Number($('preset').value)];if($('preset').value===''||!preset)return;$('sizeProfile').value=$('batchProfile').value=preset.profile;$('ocrDpi').value=$('batchDpi').value=String(preset.dpi);$('skipText').checked=$('batchSkip').checked=preset.skip_existing;$('exportMode').value=preset.export_mode;$('term').value=$('batchTerms').value=preset.terms.join('\n');if(count)liveSearch();controls();status(`Vorlage „${preset.name}“ angewendet.`)};
