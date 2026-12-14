@@ -252,8 +252,21 @@ def text_options(req):
     title = re.sub(r'\.pdf$', '', wf.safe_name(req.get('name') or 'Dokument'), flags=re.I) or 'Dokument'
     return fmt, dpi, title, bool(req.get('page_markers', True))
 
+def group_files(groups, fmt):
+    if not isinstance(groups, list) or not groups or len(groups) > 300:
+        raise ValueError('Keine Gruppen zum Zusammenführen')
+    files = []
+    for group in groups:
+        docs = group.get('documents') if isinstance(group, dict) else None
+        if not isinstance(docs, list) or not docs or not all(isinstance(d, dict) and isinstance(d.get('name'), str) and (isinstance(d.get('text'), str) or d.get('error')) for d in docs):
+            raise ValueError('Ungültige Gruppe')
+        name = str(group.get('name') or 'Ohne Gruppe')[:120]
+        files.append({'name': f'{name}.{fmt}', 'text': textexport.combine_group(name, docs, fmt)})
+    files.append({'name': f'_Übersicht.{fmt}', 'text': textexport.overview(groups, fmt)})
+    return files
+
 def text_zip(files):
-    if not isinstance(files, list) or not files or len(files) > 20:
+    if not isinstance(files, list) or not files or len(files) > 301:
         raise ValueError('Keine Texte zum Packen')
     result, used = io.BytesIO(), set()
     with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -327,8 +340,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
     def do_GET(self):
         if self.headers.get('Host') != f'127.0.0.1:{self.server.server_port}': return self.reply(b'{}', status=403)
-        if self.path == '/workflows.js':
-            return self.reply(Path(__file__).with_name('workflows.js').read_bytes(),'text/javascript; charset=utf-8')
+        if self.path in ('/workflows.js', '/tenants.js'):
+            return self.reply(Path(__file__).with_name(self.path[1:]).read_bytes(),'text/javascript; charset=utf-8')
         if self.path != '/': return self.reply(b'{}', status=404)
         html = Path(__file__).with_name('index.html').read_text(encoding='utf-8').replace('__TOKEN__', TOKEN)
         self.reply(html.encode(), 'text/html; charset=utf-8')
@@ -429,10 +442,16 @@ class Handler(BaseHTTPRequestHandler):
                 fmt, dpi, title, markers = text_options(options)
                 with wf.open_pdf(raw) as doc:
                     validate_edits(doc, options.get('edits', {}))
-                    text, stats = textexport.document_text(doc, lambda n: (lambda page: page_ocr(page, dpi).extractWORDS())(doc[n]), options.get('marks', {}), options.get('edits', {}), fmt, title, markers)
+                    text, stats = textexport.document_text(doc, lambda n: (lambda page: page_ocr(page, dpi).extractWORDS())(doc[n]), options.get('marks', {}), options.get('edits', {}), fmt, title, markers, write_edits)
                 return self.reply(json.dumps(dict(stats, text=text)).encode())
             if route == '/text/zip':
-                return self.reply(text_zip(json.loads(raw).get('files')), 'application/zip')
+                request = json.loads(raw)
+                if 'groups' in request:
+                    fmt = request.get('format', 'md')
+                    if fmt not in textexport.FORMATS:
+                        raise ValueError('Textformat muss md oder txt sein')
+                    return self.reply(text_zip(group_files(request['groups'], fmt)), 'application/zip')
+                return self.reply(text_zip(request.get('files')), 'application/zip')
             if self.path == '/load':
                 doc = fitz.open(stream=raw, filetype='pdf')
                 if doc.needs_pass:
@@ -558,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
                 edits = req.get('edits', {})
                 validate_edits(DOCUMENT, edits)
                 fmt, dpi, title, markers = text_options(req)
-                text, stats = textexport.document_text(DOCUMENT, lambda n: ocr_textpage(n, dpi).extractWORDS(), req.get('marks', {}), edits, fmt, title, markers)
+                text, stats = textexport.document_text(DOCUMENT, lambda n: ocr_textpage(n, dpi).extractWORDS(), req.get('marks', {}), edits, fmt, title, markers, write_edits)
                 return self.reply(json.dumps(dict(stats, text=text)).encode())
             if self.path == '/export':
                 require_review(req)

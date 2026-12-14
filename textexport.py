@@ -32,18 +32,46 @@ def rect_in_view(page, rect):
     return r.x0/page.rect.width, r.y0/page.rect.height, r.x1/page.rect.width, r.y1/page.rect.height
 
 
-def covered(box, rects, share=.4):
+def covered(box, rects):
+    """True if a rectangle hides any part of the word.
+
+    Conservative: a mark over only a few characters (e.g. part of an IBAN)
+    suppresses the whole word. A sliver touching the line above or below
+    (less than 30 % of the word height) does not count.
+    """
     x0, y0, x1, y1 = box
-    area = max(1e-9, (x1-x0)*(y1-y0))
+    height = max(1e-9, y1-y0)
     for r in rects:
         w = min(x1, r[2])-max(x0, r[0])
         h = min(y1, r[3])-max(y0, r[1])
-        if w > 0 and h > 0 and w*h/area >= share:
+        if w > 0 and h/height >= .3:
             return True
     return False
 
 
-def page_blocks(page, words, marks=(), edits=()):
+def add_word(lines, key, token):
+    line = lines.setdefault(key, [])
+    if not (token == REDACTED and line and line[-1] == REDACTED):
+        line.append(token)
+
+
+def replacement_lines(page, entry, marks, writer):
+    """Lines of a replacement text, with redaction marks applied to it."""
+    if writer is None:
+        text = [clean(l) for l in entry.get('text', '').splitlines()]
+        return [REDACTED] if text and covered(entry['rect'], marks) else [l for l in text if l]
+    lines = {}
+    with fitz.open() as overlay:
+        p = overlay.new_page(width=page.rect.width, height=page.rect.height)
+        writer(p, [entry])
+        # Content order, not coordinates: rotated replacements stay readable.
+        for w in p.get_text('words'):
+            box = (w[0]/p.rect.width, w[1]/p.rect.height, w[2]/p.rect.width, w[3]/p.rect.height)
+            add_word(lines, (w[5], w[6]), REDACTED if covered(box, marks) else w[4])
+    return [l for l in (clean(' '.join(t)) for t in lines.values()) if l]
+
+
+def page_blocks(page, words, marks=(), edits=(), writer=None):
     """Group words into blocks of lines in reading order; returns [[line, ...], ...]."""
     edit_rects = [entry['rect'] for entry in edits]
     blocks, order = {}, []
@@ -51,15 +79,10 @@ def page_blocks(page, words, marks=(), edits=()):
         box = rect_in_view(page, w[:4])
         if covered(box, edit_rects):
             continue
-        token = REDACTED if covered(box, marks) else w[4]
-        key = (w[5], w[6])
         if w[5] not in blocks:
             blocks[w[5]] = {'y': box[1], 'lines': {}}
             order.append(w[5])
-        line = blocks[w[5]]['lines'].setdefault(w[6], [])
-        if token == REDACTED and line and line[-1] == REDACTED:
-            continue
-        line.append(token)
+        add_word(blocks[w[5]]['lines'], w[6], REDACTED if covered(box, marks) else w[4])
     result = []
     for b in order:
         lines = [clean(' '.join(tokens)) for tokens in blocks[b]['lines'].values()]
@@ -67,8 +90,7 @@ def page_blocks(page, words, marks=(), edits=()):
         if lines:
             result.append((blocks[b]['y'], lines))
     for entry in edits:
-        text = [clean(l) for l in entry.get('text', '').splitlines()]
-        text = [l for l in text if l]
+        text = replacement_lines(page, entry, marks, writer)
         if text:
             y = entry['rect'][1]
             pos = next((i for i, (by, _) in enumerate(result) if by > y), len(result))
@@ -124,7 +146,7 @@ def render(pages, fmt='md', title='Dokument', page_markers=True, note=''):
             for line in block:
                 edge = seen == 0 or seen == total-1
                 seen += 1
-                if PAGE_NUMBER.match(line) or (edge and edge_key(line) in edges):
+                if edge and (PAGE_NUMBER.match(line) or edge_key(line) in edges):
                     continue
                 lines.append(line)
             if not lines:
@@ -144,10 +166,12 @@ def render(pages, fmt='md', title='Dokument', page_markers=True, note=''):
     return '\n\n'.join(parts).strip() + '\n'
 
 
-def document_text(doc, ocr_words, marks=None, edits=None, fmt='md', title='Dokument', page_markers=True):
+def document_text(doc, ocr_words, marks=None, edits=None, fmt='md', title='Dokument', page_markers=True, writer=None):
     """Convert a PDF document to compact text.
 
     ocr_words(index) must return OCR word tuples for a page without usable text.
+    writer(page, entries) draws replacement texts (app.write_edits) so marks
+    can be applied to them word by word.
     Returns (text, stats).
     """
     marks, edits = marks or {}, edits or {}
@@ -158,11 +182,11 @@ def document_text(doc, ocr_words, marks=None, edits=None, fmt='md', title='Dokum
         else:
             words = ocr_words(n)
             ocr_pages.append(n+1)
-        blocks = page_blocks(page, words, marks.get(str(n), []), edits.get(str(n), []))
+        blocks = page_blocks(page, words, marks.get(str(n), []), edits.get(str(n), []), writer)
         if not blocks:
             empty.append(n+1)
         pages.append(blocks)
-    note = f'Quelle: {title}.pdf · {len(doc)} Seiten'
+    note = f'Quelle: {title}.pdf · {pages_label(len(doc))}'
     if ocr_pages:
         note += f' · Texterkennung (OCR) auf Seite {compact_ranges(ocr_pages)}, Fehler möglich'
     if empty:
@@ -171,6 +195,10 @@ def document_text(doc, ocr_words, marks=None, edits=None, fmt='md', title='Dokum
         note = '> ' + note
     text = render(pages, fmt, title, page_markers, note)
     return text, {'pages': len(doc), 'ocr_pages': ocr_pages, 'empty_pages': empty, 'characters': len(text)}
+
+
+def pages_label(n):
+    return '1 Seite' if n == 1 else f'{n} Seiten'
 
 
 def compact_ranges(numbers):
@@ -182,3 +210,61 @@ def compact_ranges(numbers):
             out.append(str(start) if start == n else f'{start}–{n}')
             start = None
     return ', '.join(out)
+
+
+def combine_group(name, documents, fmt='md'):
+    """One file per tenant: all documents in the given order, clearly separated.
+
+    documents: [{'name', 'text'} | {'name', 'error'}] as produced by document_text.
+    """
+    if fmt not in FORMATS:
+        raise ValueError('Textformat muss md oder txt sein')
+    names = [d['name'] for d in documents]
+    failed = [d['name'] for d in documents if d.get('error')]
+    if fmt == 'md':
+        parts = [f'# Mieter / Gruppe: {name}',
+                 f'> {len(documents)} Dokumente in dieser Reihenfolge: ' + ' → '.join(names) +
+                 '. Spätere Dokumente (z. B. Nachträge) können frühere Regelungen ändern.']
+    else:
+        parts = [f'MIETER / GRUPPE: {name}',
+                 f'{len(documents)} Dokumente in dieser Reihenfolge: ' + ' -> '.join(names) +
+                 '. Spätere Dokumente (z. B. Nachträge) können frühere Regelungen ändern.']
+    if failed:
+        warning = 'ACHTUNG: Nicht gelesen, Inhalt fehlt: ' + ', '.join(failed)
+        parts.append(f'> **{warning}**' if fmt == 'md' else warning)
+    for n, doc in enumerate(documents, 1):
+        title = f'Dokument {n} von {len(documents)}: {doc["name"]}'
+        if doc.get('error'):
+            body = f'FEHLER: Datei konnte nicht gelesen werden ({doc["error"]}). Inhalt fehlt.'
+        else:
+            lines = doc['text'].strip().split('\n')
+            if lines and (lines[0].startswith('# ') or fmt == 'txt'):
+                lines = lines[1:]  # the document title is replaced by the section title
+            if fmt == 'md':
+                lines = ['#' + l if l.startswith('## ') else l for l in lines]
+            body = '\n'.join(lines).strip()
+        if fmt == 'md':
+            parts.append(f'## {title}\n\n{body}')
+        else:
+            parts.append(f'{"=" * 60}\n{title}\n{"=" * 60}\n\n{body}')
+    return '\n\n'.join(parts) + '\n'
+
+
+def overview(groups, fmt='md'):
+    """Index of all tenants with documents, page counts and OCR hints."""
+    md = fmt == 'md'
+    total = sum(len(g['documents']) for g in groups)
+    out = ['# Übersicht' if md else 'ÜBERSICHT', f'{len(groups)} Mieter / Gruppen · {total} Dokumente']
+    for g in groups:
+        out.append(f'## {g["name"]}' if md else f'\n{g["name"]}')
+        for d in g['documents']:
+            if d.get('error'):
+                info = f'FEHLER: {d["error"]}'
+            else:
+                info = pages_label(d.get('pages', '?'))
+                if d.get('ocr_pages'):
+                    info += f' · OCR auf Seite {compact_ranges(d["ocr_pages"])} – Zahlen/Namen prüfen'
+                if d.get('empty_pages'):
+                    info += f' · ohne Text: Seite {compact_ranges(d["empty_pages"])}'
+            out.append(f'- {d["name"]}: {info}')
+    return '\n'.join(out) + '\n'

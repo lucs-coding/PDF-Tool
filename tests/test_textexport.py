@@ -84,6 +84,25 @@ class TextExportTests(unittest.TestCase):
         self.assertIn('[geschwärzt]', text)
         self.assertIn('Bob Ersatz', text)
 
+    def test_partial_mark_hides_whole_word(self):
+        self.post('/load', contract(1), True)
+        hit = json.loads(self.post('/search', {'term': 'Example'}))['0'][0]
+        # Cover only the last few letters of "Example".
+        partial = [hit[2] - (hit[2]-hit[0])*.2, hit[1], hit[2], hit[3]]
+        text = json.loads(self.post('/text', {'marks': {'0': [partial]}}))['text']
+        self.assertNotIn('Example', text)
+        self.assertIn('Alice [geschwärzt]', text)
+        self.assertIn('Die Grundmiete', text)
+
+    def test_marks_apply_to_replacement_text(self):
+        self.post('/load', contract(1), True)
+        rect = json.loads(self.post('/search', {'term': 'Alice Example'}))['0'][0]
+        edits = {'0': [{'rect': rect, 'text': 'Bob', 'font_size': 8}]}
+        text = json.loads(self.post('/text', {'marks': {'0': [rect]}, 'edits': edits}))['text']
+        self.assertNotIn('Bob', text)
+        self.assertNotIn('Alice', text)
+        self.assertIn('[geschwärzt]', text)
+
     def test_scanned_page_uses_ocr(self):
         self.post('/load', contract(1, scan_last=True), True)
         result = json.loads(self.post('/text', {'dpi': 200}))
@@ -99,6 +118,24 @@ class TextExportTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             self.assertEqual(z.namelist(), ['a.txt', 'a-2.txt', 'böse.exe.md'])
 
+    def test_groups_per_tenant(self):
+        options = urllib.parse.quote(json.dumps({'name': 'MV.pdf'}))
+        mv = json.loads(self.post('/text/file', contract(2), True, {'X-Options': options}))
+        docs = [dict(mv, name='MV.pdf'), {'name': 'Nachtrag 1.pdf', 'error': 'PDF ist passwortgeschützt'}]
+        data = self.post('/text/zip', {'format': 'md', 'groups': [{'name': 'Müller', 'documents': docs}, {'name': 'Schmidt', 'documents': [dict(mv, name='MV.pdf')]}]})
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self.assertEqual(z.namelist(), ['Müller.md', 'Schmidt.md', '_Übersicht.md'])
+            mueller = z.read('Müller.md').decode()
+            overview = z.read('_Übersicht.md').decode()
+        self.assertTrue(mueller.startswith('# Mieter / Gruppe: Müller'))
+        self.assertIn('MV.pdf → Nachtrag 1.pdf', mueller)
+        self.assertIn('## Dokument 1 von 2: MV.pdf', mueller)
+        self.assertIn('### § 1 Abschnitt 1', mueller)
+        self.assertIn('ACHTUNG: Nicht gelesen', mueller)
+        self.assertLess(mueller.index('Dokument 1 von 2'), mueller.index('Dokument 2 von 2'))
+        self.assertIn('- Nachtrag 1.pdf: FEHLER', overview)
+        self.assertIn('2 Mieter / Gruppen · 3 Dokumente', overview)
+
     def test_invalid_format(self):
         self.post('/load', contract(1), True)
         with self.assertRaises(urllib.error.HTTPError) as error:
@@ -106,11 +143,12 @@ class TextExportTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 400)
 
     def test_render_rules(self):
-        pages = [[['Kopf'], ['Ein Satz mit Tren-', 'nung und', 'Umbruch'], ['- 1 -']] for _ in range(3)]
+        pages = [[['Kopf'], ['Ein Satz mit Tren-', 'nung und', 'Umbruch'], ['850'], ['- 1 -']] for _ in range(3)]
         text = textexport.render(pages, 'txt', 'T', False)
         self.assertEqual(text.count('Ein Satz mit Trennung und Umbruch'), 3)
         self.assertNotIn('Kopf', text)
         self.assertNotIn('- 1 -', text)
+        self.assertEqual(text.count('\n850\n'), 3)
         self.assertEqual(textexport.clean('Unterschrift ________ und ......'), 'Unterschrift ___ und …')
         self.assertEqual(textexport.compact_ranges([1, 2, 3, 5]), '1–3, 5')
 

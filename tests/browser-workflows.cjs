@@ -16,6 +16,8 @@ for i in range(3):
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try{
   const page=await browser.newPage({viewport:{width:1500,height:1050}}),errors=[];
+  // The UI groups controls into views/tabs; open the one holding the target like a user would.
+  for(const m of ['click','fill','selectOption','check','uncheck']){const orig=page[m].bind(page);page[m]=async(sel,...args)=>{await page.evaluate(s=>{let el=document.querySelector(s);if(el&&typeof revealControl==='function')revealControl(el)},sel).catch(()=>{});return orig(sel,...args)}}
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(process.argv[2]||'http://127.0.0.1:8792');
   // A transient page request failure and a corrupt PDF must not block others.
@@ -44,7 +46,7 @@ for i in range(3):
   await page.fill('#batchTerms','SECRET');await page.click('#batchPrepare');
   await page.waitForFunction(()=>!busy&&batchQueue.every(e=>e.status==='Vorbereitet'));
   assert((await page.locator('#batchSuggestions input').count())>=6);
-  await page.locator('#batchSuggestions').evaluate(e=>e.closest('details').open=true);
+  await page.locator('#batchSuggestions').evaluate(e=>{let d=e.closest('details');if(d)d.open=true;if(typeof revealControl==='function')revealControl(e)});
   await page.locator('#batchSuggestions').locator('input').first().check();await page.click('#batchAdopt');
   await page.click('#batchRun');await page.waitForFunction(()=>!busy&&document.querySelector('#status').textContent.includes('prüfen'));
   for(let i=0;i<2;i++){
@@ -58,28 +60,28 @@ for i in range(3):
   execFileSync(python,['-c',"import zipfile,pymupdf as f,sys;z=zipfile.ZipFile(sys.argv[1]); names=[n for n in z.namelist() if n.endswith('.pdf')];assert len(names)==2; docs=[f.open(stream=z.read(n),filetype='pdf') for n in names];assert all('secret' not in ''.join(p.get_text() for p in d).casefold() for d in docs)",path.join(temp,'redacted.zip')]);
   // Merge originals, reorder/rotate/remove, undo, then split.
   await page.click('#mergeQueue');await page.waitForFunction(()=>!busy&&count===2);
-  await page.locator('#pagePlan').evaluate(e=>e.closest('details').open=true);
+  await page.locator('#pagePlan').evaluate(e=>{let d=e.closest('details');if(d)d.open=true;if(typeof revealControl==='function')revealControl(e)});
   await page.locator('#pagePlan>div').first().getByRole('button',{name:'↓',exact:true}).click();
   await page.locator('#pagePlan>div').first().getByRole('button',{name:'↷',exact:true}).click();
   await page.locator('#pagePlan>div').last().getByRole('button',{name:'Entfernen',exact:true}).click();
   await page.click('#applyPages');await page.waitForFunction(()=>!busy&&count===1);
   await page.click('#undo');await page.waitForFunction(()=>!busy&&count===2);
   await page.selectOption('#sizeProfile','lossless');
-  await page.locator('#split').evaluate(e=>e.closest('details').open=true);
+  await page.locator('#split').evaluate(e=>{let d=e.closest('details');if(d)d.open=true;if(typeof revealControl==='function')revealControl(e)});
   await page.fill('#splitRanges','1;2');download=page.waitForEvent('download');await page.click('#split');await(await download).saveAs(path.join(temp,'split.zip'));
   execFileSync(python,['-c',"import zipfile,sys;assert len(zipfile.ZipFile(sys.argv[1]).namelist())==2",path.join(temp,'split.zip')]);
   // Real suggestion controls do not select anything until the user chooses.
-  await page.locator('#suggest').evaluate(e=>e.closest('details').open=true);await page.click('#suggest');
+  await page.locator('#suggest').evaluate(e=>{let d=e.closest('details');if(d)d.open=true;if(typeof revealControl==='function')revealControl(e)});await page.click('#suggest');
   await page.waitForFunction(()=>!busy&&document.querySelectorAll('#suggestions input').length>=6);
   assert.equal(await page.locator('#suggestions input:checked').count(),0);
   await page.locator('#suggestions input').first().check();await page.click('#adoptSuggestions');
   assert((await page.evaluate(()=>changedPages().length))>0);
   // Save and reload an explicit local preset, including the chosen term list.
-  await page.locator('#presetName').evaluate(e=>e.closest('details').open=true);
+  await page.locator('#presetName').evaluate(e=>{let d=e.closest('details');if(d)d.open=true;if(typeof revealControl==='function')revealControl(e)});
   await page.fill('#presetName','Browser-Test');await page.check('#saveTerms');await page.click('#savePreset');
   await page.waitForFunction(()=>!busy&&savedPresets.some(p=>p.name==='Browser-Test'));
   await page.reload();await page.waitForFunction(()=>savedPresets.some(p=>p.name==='Browser-Test'));
-  await page.locator('#preset').evaluate(e=>e.closest('details').open=true);
+  await page.locator('#preset').evaluate(e=>{let d=e.closest('details');if(d)d.open=true;if(typeof revealControl==='function')revealControl(e)});
   await page.selectOption('#preset',{label:'Browser-Test'});await page.click('#loadPreset');
   assert.equal(await page.locator('#batchTerms').inputValue(),'SECRET');
   await page.click('#deletePreset');await page.waitForFunction(()=>!busy&&!savedPresets.some(p=>p.name==='Browser-Test'));

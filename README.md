@@ -12,20 +12,29 @@ Beim ersten Quellcode-Start werden die Abhängigkeiten installiert. Danach öffn
 
 Die Anwendung bindet ausschließlich an `127.0.0.1`, verwendet keine externen Skripte, Schriften, Telemetrie oder Cloud-APIs und ist für eine Person pro Prozess vorgesehen. In einer Cloud-Entwicklungsumgebung läuft sie auf der Cloud-Maschine; für private lokale Verarbeitung auf dem eigenen Rechner starten.
 
+## Aufbau der Oberfläche
+
+Oben stehen vier Bereiche:
+
+- **Start:** großes Ablegefeld und Kacheln für häufige Aufgaben (Schwärzen, Text für KI-Agenten, Mietvertrag + Nachträge, Scans durchsuchbar machen, Seiten ordnen, Verkleinern). Eine Datei öffnet den Editor im passenden Reiter, mehrere Dateien kommen in den Stapel.
+- **Bearbeiten:** links die Seitenleiste (gelber Punkt = geänderte, noch nicht freigegebene Seite, ✓ = freigegeben), in der Mitte Werkzeugleiste und Dokument, rechts die Reiter **Schwärzen**, **OCR**, **Seiten** und **Speichern**. Unten rechts wird jede geänderte Seite freigegeben.
+- **Zusammenführen:** Mietvertrag + Nachträge pro Mieter als Text sowie mehrere PDFs zu einer PDF.
+- **Stapel:** bis zu 20 PDFs gemeinsam verarbeiten.
+
 ## Einzeldatei bearbeiten
 
 1. Eine PDF öffnen oder hineinziehen (maximal 150 MB, ohne Passwort).
-2. Bei Scans OCR ausführen. Sprache Deutsch + Englisch; 150, 200 oder 300 dpi und aktuelle / alle Seiten wählbar. „Unveränderte Textseiten erhalten“ überspringt vorhandenen brauchbaren Text. Bei gemischten Seiten mit nur teilweise vorhandenem Text diese Option deaktivieren.
+2. Bei Scans im Reiter „OCR“ die Texterkennung starten. Sprache Deutsch + Englisch; 150, 200 oder 300 dpi und aktuelle / alle Seiten wählbar. „Unveränderte Textseiten erhalten“ überspringt vorhandenen brauchbaren Text. Bei gemischten Seiten mit nur teilweise vorhandenem Text diese Option deaktivieren.
 3. Rechtecke zum Schwärzen ziehen oder im Wortmodus ein Wort anklicken, um alle gleichen Wörter dokumentweit zu markieren. Groß-/Kleinschreibung und übliche Satzzeichen werden im Wortmodus ignoriert.
 4. Im Suchfeld einen Begriff oder eine Wortgruppe pro Zeile eingeben. Gelbe Treffer sind Vorschau; „Alle Treffer schwärzen“ oder Strg+Enter / Cmd+Enter übernimmt sie. Trefferliste und Zoom helfen beim Prüfen.
-5. Geänderte Seiten in der Prüfansicht mit „Diese Seite geprüft“ freigeben. Weitere Änderungen heben die jeweilige Freigabe auf. Mit „Nächste ungeprüfte Änderung“ durchgehen. Für Einzeldateien lässt sich die Freigabepflicht ausdrücklich deaktivieren; für markierte Stapeldateien ist sie erforderlich.
-6. Ausgabeformat und Größenprofil auswählen, „PDF speichern“. Die gespeicherte Datei vor Weitergabe kontrollieren.
+5. Geänderte Seiten unten rechts mit „Seite geprüft“ freigeben. Weitere Änderungen heben die jeweilige Freigabe auf. Mit „Nächste ungeprüfte“ durchgehen. Für Einzeldateien lässt sich die Freigabepflicht ausdrücklich deaktivieren; für markierte Stapeldateien ist sie erforderlich.
+6. Im Reiter „Speichern“ „PDF“ wählen, Größenprofil und Ausgabe einstellen, „PDF speichern“. Die gespeicherte Datei vor Weitergabe kontrollieren.
 
-„Letzten Schritt zurück“ nimmt Schwärzungen, Textkorrekturen und die letzten fünf Seitenplanänderungen zurück. Dokument schließen, Server beenden oder eine andere Datei öffnen verwirft nicht gespeicherte Änderungen. Mehrere Browser-Tabs teilen denselben Serverzustand.
+„↶ Zurück“ in der Werkzeugleiste nimmt Schwärzungen, Textkorrekturen und die letzten fünf Seitenplanänderungen zurück. Dokument schließen, Server beenden oder eine andere Datei öffnen verwirft nicht gespeicherte Änderungen. Mehrere Browser-Tabs teilen denselben Serverzustand.
 
 ## Text bearbeiten
 
-Werkzeug „Text bearbeiten“ wählen, ein Wort anklicken oder einen Bereich aufziehen. Ersatztext und Schriftgröße (4–72 pt) eingeben und übernehmen. Leerer Text entfernt den Bereich. Der Hintergrund wird weiß; schwarze Standardschrift wird eingesetzt. Unicode, Klartext-Markup und mehrere Zeilen werden unterstützt, sofern sie in den Bereich passen. Andernfalls Bereich vergrößern oder Schrift verkleinern. Überlappende Textänderungen sind nicht erlaubt.
+Werkzeug „✎ Text ändern“ wählen, ein Wort anklicken oder einen Bereich aufziehen. Ersatztext und Schriftgröße (4–72 pt) eingeben und übernehmen. Leerer Text entfernt den Bereich. Der Hintergrund wird weiß; schwarze Standardschrift wird eingesetzt. Unicode, Klartext-Markup und mehrere Zeilen werden unterstützt, sofern sie in den Bereich passen. Andernfalls Bereich vergrößern oder Schrift verkleinern. Überlappende Textänderungen sind nicht erlaubt.
 
 Das ist ein Editor für einzelne Stellen, kein Textverarbeitungsprogramm: Originalschrift, Hintergrundgestaltung und Layoutfluss werden nicht automatisch rekonstruiert. Änderungen erscheinen in Vorschau, Suche und Export; ersetzte Originalstellen werden nicht weiter als Treffer angeboten. Schwärzungen haben Vorrang vor Ersatztext. Nicht übernommene Textänderungen blockieren den Export.
 
@@ -50,17 +59,28 @@ Nach dem Download zeigt die Oberfläche Dateigröße und Änderung gegenüber de
 
 Für Verträge wie Mietverträge, die ein KI-Agent lesen soll, ist eine Textdatei viel kleiner als die PDF (typisch wenige KB statt mehrerer MB) und ohne Umweg lesbar.
 
-1. PDF öffnen, unter „4 · Als Text für KI-Agenten“ das Format wählen: **Markdown (.md)** mit Überschriften für Paragrafen (`## § 3 Miete`) oder **reiner Text (.txt)**.
-2. „Als Text speichern“ wählen. Seiten ohne Textschicht (Scans) werden automatisch per OCR erkannt; die Qualität kommt aus „OCR-Qualität“ (300 dpi für kleine Schrift). Seiten mit Text werden direkt gelesen.
-3. Im Stapel wandelt „Alle als Text für KI-Agenten (ZIP)“ alle Dateien um und lädt ein ZIP mit einer Textdatei pro PDF.
+1. PDF öffnen, im Reiter „Speichern“ „Text für KI-Agenten“ und das Format wählen: **Markdown (.md)** mit Überschriften für Paragrafen (`## § 3 Miete`) oder **reiner Text (.txt)**.
+2. „Als Text speichern“ wählen. Seiten ohne Textschicht (Scans) werden automatisch per OCR erkannt; die Qualität kommt aus dem Reiter „OCR“ (300 dpi für kleine Schrift). Seiten mit Text werden direkt gelesen.
+3. Im Stapel wandelt „Alle als Text für KI (ZIP)“ alle Dateien um und lädt ein ZIP mit einer Textdatei pro PDF.
 
 Die Umwandlung entfernt wiederkehrende Kopf-/Fußzeilen und Seitenzahlen, führt umbrochene Zeilen zu Absätzen zusammen, entfernt Silbentrennung und kürzt Ausfülllinien. Mit „Seitenmarken“ steht vor jeder Seite `[Seite N]`, damit sich Aussagen zurückverfolgen lassen. Eine Kopfzeile nennt Quelle, Seitenzahl und per OCR erkannte Seiten.
 
 Schwärzungen erscheinen als `[geschwärzt]`, Textänderungen mit dem Ersatztext; wie beim PDF-Export müssen geänderte Seiten zuerst freigegeben sein. OCR kann Zeichen verwechseln (z. B. Beträge, Daten, Umlaute): wichtige Angaben im Original prüfen. Tabellen werden als Fließtext ausgegeben, Bilder, Unterschriften und Layout nicht.
 
+### Mietverträge pro Mieter zusammenführen
+
+Für viele Verträge in verschiedenen Ordnern (z. B. Mietvertrag + Nachtrag 1 + Nachtrag 2 je Mieter) oben den Bereich „Zusammenführen“ öffnen:
+
+1. „Ordner wählen“ (mit allen Unterordnern) oder Ordner / PDFs hineinziehen. Es gibt kein Limit von 20 Dateien.
+2. Gruppierung wählen: nach Ordner der Datei (Standard), nach erstem Unterordner oder nach Dateiname bis „_“ / „ - “. In der Tabelle lässt sich die Gruppe (Mieter) jeder Datei umbenennen; gleiche Namen werden zusammengeführt.
+3. Die Reihenfolge wird automatisch gesetzt: Mietvertrag / MV → Nachträge / Änderungen (Nachtrag 2 vor Nachtrag 10) → Anlagen / Protokolle → Sonstiges. Über „Nr.“ änderbar.
+4. „Pro Mieter als Text zusammenführen (ZIP)“: eine Datei pro Mieter mit allen Dokumenten nacheinander („Dokument 1 von 3: …“) und einem Hinweis, dass spätere Nachträge frühere Regelungen ändern können. Dazu `_Übersicht` mit Seiten, OCR-Seiten und Fehlern je Datei.
+
+Nicht lesbare Dateien stoppen den Lauf nicht, stehen aber in der Mieterdatei deutlich als fehlend. Scans werden standardmäßig mit 300 dpi erkannt; OCR-Seiten sind in der Übersicht markiert und sollten bei Beträgen, Daten und Namen mit dem Original verglichen werden.
+
 ## Stapel mit 10–20 PDFs
 
-Mehrere PDFs hineinziehen oder „PDFs zum Stapel hinzufügen“ nutzen. Maximal 20 Dateien, je 150 MB und zusammen 500 MB. Nur eine Quelle wird gleichzeitig verarbeitet. Der Stapel ist unabhängig von der aktuell geöffneten Einzeldatei.
+Mehrere PDFs hineinziehen oder im Bereich „Stapel“ „Dateien wählen“ nutzen. Maximal 20 Dateien, je 150 MB und zusammen 500 MB. Nur eine Quelle wird gleichzeitig verarbeitet. Der Stapel ist unabhängig von der aktuell geöffneten Einzeldatei.
 
 **Nur OCR:** Qualität, Ausgabeprofil und Überspringen vorhandener Textseiten einstellen, „OCR-Stapel starten / fortsetzen“ wählen. Unveränderte geeignete Textseiten werden ohne erneute OCR und ohne Rasterung übernommen. Das Größenprofil gilt dort nicht als verlustbehaftete Neuberechnung. Bei teilweise erkannten gemischten Seiten Überspringen deaktivieren.
 
@@ -74,15 +94,15 @@ Fertige Stapelausgaben werden vorübergehend in einem privaten lokalen Temp-Ordn
 
 ## Seiten und Dokumente verwalten
 
-- Im Seitenplan Seiten nach oben / unten verschieben, um 90° drehen und entfernen. Mindestens eine Seite behalten, dann „Seitenplan übernehmen“. Markierungen und Ersatztexte werden mitgedreht und neu zugeordnet; Freigaben werden zurückgesetzt. Der Server hält maximal fünf Strukturänderungen zum Rückgängigmachen.
-- Im Stapel „Dateien in Listenreihenfolge zusammenführen“ öffnet eine gemeinsame PDF im Einzeldatei-Editor. Originale werden nicht überschrieben. Einzeldatei-Markierungen des Stapels werden beim Zusammenführen nicht automatisch übertragen; die gemeinsame Datei anschließend prüfen / bearbeiten.
-- „PDF aufteilen“: Gruppen wie `1-3;4-6;7` oder `1,3;2,4` eingeben. Leer bedeutet jede Seite einzeln. Ausgabe als ZIP unter Beachtung von Schwärzungen, Textänderungen, OCR und Qualitätsprofil. Seiten dürfen nicht doppelt in Gruppen vorkommen.
+- Im Reiter „Seiten“ Seiten nach oben / unten verschieben, um 90° drehen und entfernen. Mindestens eine Seite behalten, dann „Seitenplan übernehmen“. Markierungen und Ersatztexte werden mitgedreht und neu zugeordnet; Freigaben werden zurückgesetzt. Der Server hält maximal fünf Strukturänderungen zum Rückgängigmachen.
+- Unter „Zusammenführen“ → „Stapel-Dateien zusammenführen“ öffnet eine gemeinsame PDF im Einzeldatei-Editor. Originale werden nicht überschrieben. Einzeldatei-Markierungen des Stapels werden beim Zusammenführen nicht automatisch übertragen; die gemeinsame Datei anschließend prüfen / bearbeiten.
+- „PDF aufteilen“ (Reiter „Seiten“): Gruppen wie `1-3;4-6;7` oder `1,3;2,4` eingeben. Leer bedeutet jede Seite einzeln. Ausgabe als ZIP unter Beachtung von Schwärzungen, Textänderungen, OCR und Qualitätsprofil. Seiten dürfen nicht doppelt in Gruppen vorkommen.
 
 ## Vorschläge und gespeicherte Abläufe
 
 E-Mail-Adressen, IBANs bekannter Länder mit gültiger Mod-97-Prüfsumme und mögliche deutsche Telefonnummern werden als auswählbare Vorschläge angeboten. Sie werden **nicht automatisch übernommen**. Telefonnummern können Fehlalarme sein; OCR-Fehler und abweichende Schreibweisen können Treffer verhindern. Für Scans vorher OCR bzw. im Stapel „Treffer vorbereiten“ ausführen. Erst ausgewählte Vorschläge übernehmen, dann Seiten prüfen.
 
-Unter „Gespeicherte Abläufe / Suchlisten“ gibt es mitgelieferte und eigene Vorlagen. Einstellungen werden lokal gespeichert, nicht in der PDF oder im Repository. Suchbegriffe werden nur mit aktivierter Option „Suchbegriffe mit speichern“ abgelegt. Eigene Vorlagen lassen sich löschen.
+Im Reiter „Schwärzen“ unter „Vorlagen / Suchlisten“ gibt es mitgelieferte und eigene Vorlagen. Einstellungen werden lokal gespeichert, nicht in der PDF oder im Repository. Suchbegriffe werden nur mit aktivierter Option „Suchbegriffe mit speichern“ abgelegt. Eigene Vorlagen lassen sich löschen.
 
 Speicherort: Windows `%LOCALAPPDATA%\PDF-Tool\settings.json`, macOS `~/Library/Application Support/PDF-Tool/settings.json`, Linux `$XDG_CONFIG_HOME/PDF-Tool/settings.json` bzw. `~/.config/PDF-Tool/settings.json`. Für isolierte Tests ist `PDF_TOOL_SETTINGS` überschreibbar.
 
