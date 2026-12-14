@@ -32,18 +32,45 @@ def rect_in_view(page, rect):
     return r.x0/page.rect.width, r.y0/page.rect.height, r.x1/page.rect.width, r.y1/page.rect.height
 
 
-def covered(box, rects, share=.4):
+def covered(box, rects):
+    """True if a rectangle hides any part of the word.
+
+    Conservative: a mark over only a few characters (e.g. part of an IBAN)
+    suppresses the whole word. A sliver touching the line above or below
+    (less than 30 % of the word height) does not count.
+    """
     x0, y0, x1, y1 = box
-    area = max(1e-9, (x1-x0)*(y1-y0))
+    height = max(1e-9, y1-y0)
     for r in rects:
         w = min(x1, r[2])-max(x0, r[0])
         h = min(y1, r[3])-max(y0, r[1])
-        if w > 0 and h > 0 and w*h/area >= share:
+        if w > 0 and h/height >= .3:
             return True
     return False
 
 
-def page_blocks(page, words, marks=(), edits=()):
+def add_word(lines, key, token):
+    line = lines.setdefault(key, [])
+    if not (token == REDACTED and line and line[-1] == REDACTED):
+        line.append(token)
+
+
+def replacement_lines(page, entry, marks, writer):
+    """Lines of a replacement text, with redaction marks applied to it."""
+    if writer is None:
+        text = [clean(l) for l in entry.get('text', '').splitlines()]
+        return [REDACTED] if text and covered(entry['rect'], marks) else [l for l in text if l]
+    lines = {}
+    with fitz.open() as overlay:
+        p = overlay.new_page(width=page.rect.width, height=page.rect.height)
+        writer(p, [entry])
+        for w in p.get_text('words', sort=True):
+            box = (w[0]/p.rect.width, w[1]/p.rect.height, w[2]/p.rect.width, w[3]/p.rect.height)
+            add_word(lines, (w[5], w[6]), REDACTED if covered(box, marks) else w[4])
+    return [l for l in (clean(' '.join(t)) for t in lines.values()) if l]
+
+
+def page_blocks(page, words, marks=(), edits=(), writer=None):
     """Group words into blocks of lines in reading order; returns [[line, ...], ...]."""
     edit_rects = [entry['rect'] for entry in edits]
     blocks, order = {}, []
@@ -51,15 +78,10 @@ def page_blocks(page, words, marks=(), edits=()):
         box = rect_in_view(page, w[:4])
         if covered(box, edit_rects):
             continue
-        token = REDACTED if covered(box, marks) else w[4]
-        key = (w[5], w[6])
         if w[5] not in blocks:
             blocks[w[5]] = {'y': box[1], 'lines': {}}
             order.append(w[5])
-        line = blocks[w[5]]['lines'].setdefault(w[6], [])
-        if token == REDACTED and line and line[-1] == REDACTED:
-            continue
-        line.append(token)
+        add_word(blocks[w[5]]['lines'], w[6], REDACTED if covered(box, marks) else w[4])
     result = []
     for b in order:
         lines = [clean(' '.join(tokens)) for tokens in blocks[b]['lines'].values()]
@@ -67,8 +89,7 @@ def page_blocks(page, words, marks=(), edits=()):
         if lines:
             result.append((blocks[b]['y'], lines))
     for entry in edits:
-        text = [clean(l) for l in entry.get('text', '').splitlines()]
-        text = [l for l in text if l]
+        text = replacement_lines(page, entry, marks, writer)
         if text:
             y = entry['rect'][1]
             pos = next((i for i, (by, _) in enumerate(result) if by > y), len(result))
@@ -124,7 +145,7 @@ def render(pages, fmt='md', title='Dokument', page_markers=True, note=''):
             for line in block:
                 edge = seen == 0 or seen == total-1
                 seen += 1
-                if PAGE_NUMBER.match(line) or (edge and edge_key(line) in edges):
+                if edge and (PAGE_NUMBER.match(line) or edge_key(line) in edges):
                     continue
                 lines.append(line)
             if not lines:
@@ -144,10 +165,12 @@ def render(pages, fmt='md', title='Dokument', page_markers=True, note=''):
     return '\n\n'.join(parts).strip() + '\n'
 
 
-def document_text(doc, ocr_words, marks=None, edits=None, fmt='md', title='Dokument', page_markers=True):
+def document_text(doc, ocr_words, marks=None, edits=None, fmt='md', title='Dokument', page_markers=True, writer=None):
     """Convert a PDF document to compact text.
 
     ocr_words(index) must return OCR word tuples for a page without usable text.
+    writer(page, entries) draws replacement texts (app.write_edits) so marks
+    can be applied to them word by word.
     Returns (text, stats).
     """
     marks, edits = marks or {}, edits or {}
@@ -158,7 +181,7 @@ def document_text(doc, ocr_words, marks=None, edits=None, fmt='md', title='Dokum
         else:
             words = ocr_words(n)
             ocr_pages.append(n+1)
-        blocks = page_blocks(page, words, marks.get(str(n), []), edits.get(str(n), []))
+        blocks = page_blocks(page, words, marks.get(str(n), []), edits.get(str(n), []), writer)
         if not blocks:
             empty.append(n+1)
         pages.append(blocks)

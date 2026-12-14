@@ -429,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
                 fmt, dpi, title, markers = text_options(options)
                 with wf.open_pdf(raw) as doc:
                     validate_edits(doc, options.get('edits', {}))
-                    text, stats = textexport.document_text(doc, lambda n: (lambda page: page_ocr(page, dpi).extractWORDS())(doc[n]), options.get('marks', {}), options.get('edits', {}), fmt, title, markers)
+                    text, stats = textexport.document_text(doc, lambda n: (lambda page: page_ocr(page, dpi).extractWORDS())(doc[n]), options.get('marks', {}), options.get('edits', {}), fmt, title, markers, write_edits)
                 return self.reply(json.dumps(dict(stats, text=text)).encode())
             if route == '/text/zip':
                 return self.reply(text_zip(json.loads(raw).get('files')), 'application/zip')
@@ -558,7 +558,7 @@ class Handler(BaseHTTPRequestHandler):
                 edits = req.get('edits', {})
                 validate_edits(DOCUMENT, edits)
                 fmt, dpi, title, markers = text_options(req)
-                text, stats = textexport.document_text(DOCUMENT, lambda n: ocr_textpage(n, dpi).extractWORDS(), req.get('marks', {}), edits, fmt, title, markers)
+                text, stats = textexport.document_text(DOCUMENT, lambda n: ocr_textpage(n, dpi).extractWORDS(), req.get('marks', {}), edits, fmt, title, markers, write_edits)
                 return self.reply(json.dumps(dict(stats, text=text)).encode())
             if self.path == '/export':
                 require_review(req)
