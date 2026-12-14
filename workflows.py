@@ -340,11 +340,13 @@ class BatchSession:
             target = self.root/(self.key+'.pdf')
             self.out.save(target,garbage=4,deflate=True)
             record['output_bytes'] = target.stat().st_size
-            if self.options.get('markdown'):
+            if self.options.get('markdown') or self.options.get('merge_markdown'):
                 # Text for agents from the finished output: redactions and
                 # replacements are applied, scans carry their new OCR layer.
                 import textexport
-                data = textexport.extract(self.out, lambda n: [])
+                # Short text layers (< 8 characters) are read as they are; the
+                # approved marks put [geschwärzt] where content was removed.
+                data = textexport.extract(self.out, lambda n: self.out[n].get_text('words'), self.marks)
                 stem = Path(record['name']).stem
                 doc = {'name':record['name'],'title':self.text['title'] or stem,'code':self.text['code'],'pages':data['pages'],'ocr_pages':self.ocr_list}
                 parts = textexport.build([doc], doc['title'])
@@ -365,7 +367,7 @@ class BatchSession:
             if self.records[key]['status']=='Fertig' and source.is_file():
                 docs.append(json.loads(source.read_text(encoding='utf-8')))
         files = []
-        for doc in docs:
+        for doc in docs if self.options.get('markdown') else []:
             parts = textexport.build([doc], doc['title'])
             files.extend(zip(textexport.part_names(Path(doc['name']).stem, len(parts)), parts))
         if self.options.get('merge_markdown') and docs:

@@ -82,7 +82,7 @@ def page_blocks(page, words, marks=(), edits=(), writer=None):
     Returns [{'box': (x0, y0, x1, y1) normalized, 'lines': [str, ...]}].
     """
     edit_rects = [entry['rect'] for entry in edits]
-    blocks = {}
+    blocks, used = {}, set()
     for w in words:
         box = rect_in_view(page, w[:4])
         if covered(box, edit_rects):
@@ -90,10 +90,32 @@ def page_blocks(page, words, marks=(), edits=(), writer=None):
         block = blocks.setdefault(w[5], {'box': list(box), 'lines': {}})
         b = block['box']
         block['box'] = [min(b[0], box[0]), min(b[1], box[1]), max(b[2], box[2]), max(b[3], box[3])]
-        add_word(block['lines'], w[6], REDACTED if covered(box, marks) else w[4])
+        hidden = [i for i, m in enumerate(marks) if covered(box, [m])]
+        used.update(hidden)
+        block['lines'].setdefault(w[6], []).append((box, REDACTED if hidden else w[4]))
+    # Marks over content that is already gone (e.g. a finished, redacted PDF)
+    # still leave a visible placeholder, inline where a line passes through.
+    for i, m in enumerate(marks):
+        if i in used or covered(m, edit_rects):
+            continue
+        middle = (m[1] + m[3]) / 2
+        target = next((line for block in blocks.values() for line in block['lines'].values()
+                       if min(t[0][1] for t in line) <= middle <= max(t[0][3] for t in line)), None)
+        if target is None:
+            blocks[('mark', i)] = {'box': list(m), 'lines': {0: [(tuple(m), REDACTED)]}}
+        else:
+            pos = next((k for k, t in enumerate(target) if t[0][0] > m[0]), len(target))
+            target.insert(pos, (tuple(m), REDACTED))
     result = []
     for block in blocks.values():
-        lines = [l for l in (clean(' '.join(t)) for t in block['lines'].values()) if l]
+        lines = []
+        for tokens in block['lines'].values():
+            words = []
+            for _, token in tokens:
+                if not (token == REDACTED and words and words[-1] == REDACTED):
+                    words.append(token)
+            lines.append(clean(' '.join(words)))
+        lines = [l for l in lines if l]
         if lines:
             result.append({'box': tuple(block['box']), 'lines': lines})
     for entry in edits:

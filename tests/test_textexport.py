@@ -155,6 +155,14 @@ class TextExportTests(unittest.TestCase):
             self.post('/text', {'code': 'x' * 30})
         self.assertEqual(error.exception.code, 400)
 
+    def test_placeholder_for_already_removed_content(self):
+        with fitz.open() as doc:
+            page = doc.new_page()
+            page.insert_text((60, 100), 'Miete' + ' ' * 30 + 'EUR monatlich', fontsize=12)
+            mark = [100/page.rect.width, 88/page.rect.height, 150/page.rect.width, 104/page.rect.height]
+            blocks = textexport.page_blocks(page, page.get_text('words'), [mark])
+        self.assertEqual([l for b in blocks for l in b['lines']], ['Miete [geschwärzt] EUR monatlich'])
+
     def test_dehyphenation_and_reflow(self):
         blocks = [{'box': (.1, .2, .9, .3), 'lines': ['Ein Satz mit Instand-', 'haltung und', 'Umbruch']}, {'box': (.1, .3, .9, .4), 'lines': ['(1) Liste']}]
         self.assertEqual(textexport.paragraphs(blocks), ['Ein Satz mit Instandhaltung und Umbruch', '(1) Liste'])

@@ -215,3 +215,27 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual([l for l in merged.split('\n') if l.startswith('## ')],['## Mietvertrag','## Nachtrag 1'])
         self.assertLess(merged.index('--- MV Seite 1 ---'),merged.index('--- NT1 Seite 1 ---'))
         self.assertIn('md_zeichen;md_teile',report)
+
+    def test_batch_markdown_redactions_short_text_and_merge_only(self):
+        session=self.new_batch(profile='standard',skip_existing=True,markdown=False,merge_markdown=True)
+        meta=json.loads(self.batch(session,'load',self.fixture(),id='a',name='Vertrag.pdf'))
+        self.post('/load',self.fixture(),True)
+        marks=json.loads(self.post('/search',{'term':'SECRET'}))
+        self.batch(session,'prepare',{'mode':'export','marks':marks,'reviewed_pages':[0]})
+        for _ in range(meta['pages']):
+            self.batch(session,'step')
+        self.batch(session,'finish')
+        with fitz.open() as short:
+            short.new_page().insert_text((60,100),'850 EUR',fontsize=12)
+            data=short.tobytes()
+        meta=json.loads(self.batch(session,'load',data,id='b',name='Kurz.pdf'))
+        self.batch(session,'prepare',{'mode':'export','marks':{},'reviewed_pages':[],'text':{'code':'NT1'}})
+        self.batch(session,'step')
+        self.batch(session,'finish')
+        with zipfile.ZipFile(io.BytesIO(self.batch(session,'zip',{}))) as z:
+            md=[n for n in z.namelist() if n.endswith('.md')]
+            self.assertEqual(md,['Text für Agenten/Zusammengeführte Dokumente.md'])
+            merged=z.read(md[0]).decode()
+        self.assertNotIn('SECRET',merged)
+        self.assertIn('--- MV Seite 1 ---\n\n[geschwärzt]\n\nAlice Example',merged)
+        self.assertIn('--- NT1 Seite 1 ---\n\n850 EUR',merged)
