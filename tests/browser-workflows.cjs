@@ -16,6 +16,8 @@ for i in range(3):
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try{
   const page=await browser.newPage({viewport:{width:1500,height:1050}}),errors=[];
+  // The UI groups controls into views/tabs; open the one holding the target like a user would.
+  for(const m of ['click','fill','selectOption','check','uncheck']){const orig=page[m].bind(page);page[m]=async(sel,...args)=>{await page.evaluate(s=>{let el=document.querySelector(s);if(el&&typeof revealControl==='function')revealControl(el)},sel).catch(()=>{});return orig(sel,...args)}}
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(process.argv[2]||'http://127.0.0.1:8792');
   // A transient page request failure and a corrupt PDF must not block others.

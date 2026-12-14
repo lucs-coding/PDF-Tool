@@ -12,6 +12,8 @@ const {execFileSync} = require('node:child_process');
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
  try {
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
+  // The UI groups controls into views/tabs; open the one holding the target like a user would.
+  for(const m of ['click','fill','selectOption','check','uncheck']){const orig=page[m].bind(page);page[m]=async(sel,...args)=>{await page.evaluate(s=>{let el=document.querySelector(s);if(el&&typeof revealControl==='function')revealControl(el)},sel).catch(()=>{});return orig(sel,...args)}}
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   async function approveChanged(){for(let n of await page.evaluate(()=>changedPages())){await page.evaluate(async n=>{page=n;await show()},n);await page.click('#approvePage')}}
   await page.goto(process.argv[2]||'http://127.0.0.1:8766');
@@ -39,18 +41,18 @@ const {execFileSync} = require('node:child_process');
   await page.click('#export');
   assert.match(await page.locator('#status').textContent(),/Gelbe Treffer/);
   await page.click('#search');
-  await page.waitForFunction(()=>document.querySelector('#pageLabel').textContent.includes('4 Markierungen'));
+  await page.waitForFunction(()=>document.querySelector('#markCount').textContent.includes('4 Markierungen'));
   await page.click('#undo');
-  await page.waitForFunction(()=>document.querySelector('#pageLabel').textContent.includes('0 Markierungen'));
+  await page.waitForFunction(()=>document.querySelector('#markCount').textContent.includes('0 Markierungen'));
   // Whole-word selection still works after zoom and page navigation.
   await page.fill('#term','');
   await page.waitForFunction(()=>document.querySelectorAll('#results button').length===0);
-  await page.selectOption('#mode','word');
+  await page.click('[data-mode=word]');
   const word=await page.evaluate(async()=>{let r=await fetch('/words',{method:'POST',headers:{'X-Token':token},body:JSON.stringify({page:1})});return(await r.json()).find(w=>w.text==='Alice')});
   await page.locator('#canvas').scrollIntoViewIfNeeded();
   const canvas=await page.locator('#canvas').boundingBox();
   await page.mouse.click(canvas.x+(word.rect[0]+word.rect[2])/2*canvas.width,canvas.y+(word.rect[1]+word.rect[3])/2*canvas.height);
-  await page.waitForFunction(()=>document.querySelector('#pageLabel').textContent.includes('2 Markierungen'));
+  await page.waitForFunction(()=>document.querySelector('#markCount').textContent.includes('2 Markierungen'));
   await approveChanged();
   const downloadPromise=page.waitForEvent('download');await page.click('#export');const download=await downloadPromise;
   assert(download.suggestedFilename().endsWith('-geschwaerzt-ocr.pdf'));
@@ -70,7 +72,7 @@ const {execFileSync} = require('node:child_process');
   await page.dispatchEvent('body','drop',{dataTransfer:dt});
   await page.waitForFunction(()=>document.querySelector('#pageLabel').textContent.includes('Seite 1 / 2'));
   assert.equal(await page.locator('#name').textContent(),'drop.pdf');
-  await page.selectOption('#mode','edit');
+  await page.click('[data-mode=edit]');
   await page.locator('#canvas').scrollIntoViewIfNeeded();
   const area=await page.locator('#canvas').boundingBox();
   await page.mouse.move(area.x+.08*area.width,area.y+.18*area.height);
