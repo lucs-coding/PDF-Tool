@@ -55,6 +55,6 @@ $('tenantRun').onclick=()=>run(async()=>{
   }catch(e){doc.error=e.message;item.status=`Fehler: ${e.message}`;failed++}finally{clearInterval(timer)}
   let group=groups.find(g=>g.name===item.group);if(!group)groups.push(group={name:item.group,documents:[]});group.documents.push(doc);renderTenants();
  }
- downloadBlob(await(await api('/text/zip',{groups})).blob(),'Mieter-Texte.zip');
+ downloadBlob(await(await api('/text/zip',{groups,format:$('tenantFormat').value})).blob(),'Mieter-Texte.zip');
  $('tenantProgress').textContent=`${groups.length} Mieterdateien erstellt aus ${ordered.length} PDFs${ocr?` · ${ocr} mit OCR (Zahlen und Namen prüfen)`:''}${failed?` · ${failed} Fehler: Diese fehlen in den Dateien und sind dort markiert.`:''}`;
 });

@@ -171,7 +171,7 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 </div>
 <div class="tabpane" data-pane="save" hidden>
 <div class="lbl" style="margin-top:16px">Was möchtest du speichern?</div>
-<div class="choices"><label class="choice"><input type="radio" name="saveKind" value="pdf" checked><div><b>PDF</b><span>geschwärzt, auf Wunsch durchsuchbar</span></div></label><label class="choice"><input type="radio" name="saveKind" value="text"><div><b>Text für Agenten (.md)</b><span>Wissensdatei mit Seitenmarken · meist nur wenige KB</span></div></label></div>
+<div class="choices"><label class="choice"><input type="radio" name="saveKind" value="pdf" checked><div><b>PDF</b><span>geschwärzt, auf Wunsch durchsuchbar</span></div></label><label class="choice"><input type="radio" name="saveKind" value="text"><div><b>Text für Agenten (.md / .json)</b><span>Wissensdatei mit Seitenmarken · meist nur wenige KB</span></div></label></div>
 <div id="savePdf">
 <div class="field"><label for="sizeProfile">Dateigröße / Qualität</label><select id="sizeProfile"><option value="lossless">Verlustfrei · Originalbilder und Vektoren erhalten</option><option value="standard" selected>Standard · 200 dpi · PNG</option><option value="compact">Kompakt · 150 dpi · JPEG</option><option value="small">Klein · 100 dpi · Graustufen / JPEG</option></select></div>
 <div class="field"><label for="exportMode">PDF-Ausgabe</label><select id="exportMode"><option value="ocr" selected>Durchsuchbare PDF · OCR nach Schwärzung</option><option value="image">Bild-PDF · ohne Textschicht</option></select></div>
@@ -181,9 +181,11 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 </div>
 <div id="saveText" hidden>
 <div class="field"><label for="textTitle">Titel</label><input id="textTitle" type="text" maxlength="200" placeholder="Standard: Dateiname ohne .pdf"></div>
+<div class="field"><label for="textFormat">Format</label><select id="textFormat"><option value="md" selected>Markdown (.md) · für ImmoMind-Wissensdateien</option><option value="json">JSON (.json) · strukturiert: Dokument → Seiten → Absätze</option><option value="both">Beides (.md + .json als ZIP)</option></select></div>
 <div class="field"><label for="textCode">Dokumentkürzel</label><input id="textCode" type="text" maxlength="20" value="MV" placeholder="MV, NT1, NT2 …"><small>Steht in jeder Seitenmarke, z. B. <code style="white-space:nowrap">--- MV Seite 13 ---</code>, damit Agenten mit Paragraf und Seite zitieren können.</small></div>
 <small>max. 150.000 Zeichen je Datei – wird automatisch geteilt</small>
 <button id="textExport" class="primary wide big" disabled>Text für Agenten speichern (.md)</button>
+<small>JSON wird nicht geteilt: eine Datei mit allen Seiten, je Seite Nummer, Marke (z. B. „MV Seite 13“), OCR-Hinweis und Absätze.</small>
 <small id="textState">Aktueller Stand mit OCR, Schwärzungen und Textkorrekturen. Scan-Seiten werden automatisch erkannt (Qualität aus dem Reiter OCR). Kopf-/Fußzeilen und Seitenzahlen werden entfernt, Schwärzungen erscheinen als [geschwärzt]. Geänderte Seiten müssen freigegeben sein.</small>
 </div>
 <label class="check" style="margin-top:18px"><input id="requireReview" type="checkbox" checked> Geänderte Seiten vor dem Speichern freigeben</label>
@@ -196,7 +198,7 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 <h2>Zusammenführen</h2><p class="muted">Mehrere PDFs zu einer Datei zusammenfügen: pro Mieter als Text für KI-Agenten oder als eine gemeinsame PDF.</p>
 <details id="tenantPanel" class="card" open><summary><span class="lbl" style="display:inline;font-size:18px">Mietvertrag + Nachträge pro Mieter</span> <span class="new">NEU</span><small>Ordner mit Unterordnern wählen oder hineinziehen. Jede PDF wird in Text umgewandelt (Scans per OCR) und pro Mieter zu einer Datei zusammengefügt: Mietvertrag → Nachtrag 1 → Nachtrag 2 → Anlagen.</small></summary>
 <div id="tenantDrop" class="drop row"><div class="ic" aria-hidden="true">⬇</div><div><h2>Ordner oder PDFs hier hineinziehen</h2><p>kein Limit von 20 Dateien · Dateien bleiben bis zur Umwandlung im Browser</p></div><div class="actions" style="flex-direction:column;gap:8px"><label class="file primary">Ordner wählen …<input id="tenantFolder" type="file" webkitdirectory multiple hidden></label><label class="file">Einzelne PDFs …<input id="tenantFiles" type="file" accept="application/pdf,.pdf" multiple hidden></label></div></div>
-<div class="grid3" style="margin-top:16px"><label>Gruppieren nach<select id="tenantGrouping"><option value="parent">Ordner der Datei</option><option value="top">Erster Unterordner</option><option value="file">Dateiname bis „_“ oder „ - “</option></select></label><label>OCR für Scans<select id="tenantDpi"><option value="200">200 dpi</option><option value="300" selected>300 dpi · genauer</option></select></label></div>
+<div class="grid3" style="margin-top:16px"><label>Gruppieren nach<select id="tenantGrouping"><option value="parent">Ordner der Datei</option><option value="top">Erster Unterordner</option><option value="file">Dateiname bis „_“ oder „ - “</option></select></label><label>Format<select id="tenantFormat"><option value="md" selected>Markdown (.md)</option><option value="json">JSON (.json)</option><option value="both">Beides (.md + .json)</option></select></label><label>OCR für Scans<select id="tenantDpi"><option value="200">200 dpi</option><option value="300" selected>300 dpi · genauer</option></select></label></div>
 <div id="tenantProgress" role="status" aria-live="polite" style="white-space:pre-wrap;margin-top:14px;font-size:14px"></div>
 <div class="tableWrap" style="margin-top:8px"><table><thead><tr><th>Mieter / Gruppe</th><th>Nr.</th><th>Datei</th><th>Ordner</th><th>Status</th></tr></thead><tbody id="tenantRows"></tbody></table></div>
 <div class="btnrow"><button id="tenantRun" class="primary big">Pro Mieter als Text zusammenführen (ZIP)</button><button id="tenantClear">Liste leeren</button></div>
@@ -211,6 +213,7 @@ td,th{text-align:left;padding:10px;border-bottom:1px solid #e3eaeb;font-size:14p
 <div class="grid3"><label>Qualität<select id="batchDpi"><option value="150">150 dpi</option><option value="200" selected>200 dpi</option><option value="300">300 dpi</option></select></label><label>Ausgabe<select id="batchProfile"><option value="lossless">Verlustfrei · Originalbilder / Logos erhalten</option><option value="standard">Standard · 200 dpi PNG</option><option value="compact">Kompakt · 150 dpi JPEG</option><option value="small">Klein · 100 dpi Grau</option></select></label></div>
 <label class="check"><input id="batchSkip" type="checkbox" checked> Vorhandene Textseiten unverändert erhalten</label>
 <label class="check"><input id="batchMd" type="checkbox" checked> Zusätzlich Text für Agenten (.md) je Datei – im ZIP „Ergebnisse + Bericht“</label>
+<label class="check"><input id="batchJson" type="checkbox"> Zusätzlich JSON je Datei (.json, strukturiert nach Seiten und Absätzen)</label>
 <label class="check"><input id="batchMdMerge" type="checkbox"> Alle Dateien des Stapels in eine .md (Reihenfolge wie in der Liste)</label>
 <div class="field"><label for="batchMdTitle">Titel der gemeinsamen .md</label><input id="batchMdTitle" type="text" maxlength="200" placeholder="z. B. Mieter Müller · Mietvertrag mit Nachträgen"></div>
 <small>Kürzel je Datei in der Tabelle (Vorschlag: MV, NT1, NT2 …). Max. 150.000 Zeichen je Datei – wird automatisch geteilt.</small>

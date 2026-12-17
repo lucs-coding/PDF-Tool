@@ -20,7 +20,7 @@ function workflowControls(){
  $('reviewSummary').textContent=count?`${approvedPages().length} / ${changedPages().length} geänderte Seiten freigegeben · Seite ${page+1}: ${reviewed[page]===pageFingerprint(page)?'geprüft':'noch nicht geprüft'}`:'Keine Datei geöffnet';
  if(count&&!pagePlan.length)pagePlan=Array.from({length:count},(_,i)=>({page:i,rotation:0}));
  renderPagePlan();
- for(let id of ['batchPrepare','batchRun','batchRetry','batchAgain','batchZip','batchClear','mergeQueue','batchFiles','batchTerms','batchDpi','batchProfile','batchSkip','batchAdopt','loadPreset','savePreset','deletePreset','textTitle','textCode','batchMd','batchMdMerge','batchMdTitle','tenantRun','tenantClear','tenantFolder','tenantFiles','tenantGrouping','tenantDpi'])$(id).disabled=busy;
+ for(let id of ['batchPrepare','batchRun','batchRetry','batchAgain','batchZip','batchClear','mergeQueue','batchFiles','batchTerms','batchDpi','batchProfile','batchSkip','batchAdopt','loadPreset','savePreset','deletePreset','textTitle','textCode','batchMd','batchJson','batchMdMerge','textFormat','tenantFormat','batchMdTitle','tenantRun','tenantClear','tenantFolder','tenantFiles','tenantGrouping','tenantDpi'])$(id).disabled=busy;
  $('textExport').disabled=busy||!count;
  $('batchStop').disabled=!batchRunning;
  for(let button of $('batchRows').querySelectorAll('button'))button.disabled=busy;
@@ -78,7 +78,7 @@ $('fileAgain').onchange=()=>{let files=[...$('fileAgain').files];$('fileAgain').
 $('batchFiles').onchange=()=>{handleFiles([...$('batchFiles').files],true);$('batchFiles').value=''};
 window.addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drop-active');if(busy)return;handleFiles([...e.dataTransfer.files],!!e.target.closest('#batchPanel'))});
 // Replace the original one-file drop callback to avoid processing twice.
-function batchOptions(){return {markdown:$('batchMd').checked,merge_markdown:$('batchMdMerge').checked,merge_title:$('batchMdTitle').value.trim(),profile:$('batchProfile').value,dpi:Number($('batchDpi').value),skip_existing:$('batchSkip').checked,terms:[...new Set($('batchTerms').value.split('\n').map(t=>t.trim()).filter(Boolean))]}}
+function batchOptions(){return {markdown:$('batchMd').checked,merge_markdown:$('batchMdMerge').checked,json:$('batchJson').checked,merge_title:$('batchMdTitle').value.trim(),profile:$('batchProfile').value,dpi:Number($('batchDpi').value),skip_existing:$('batchSkip').checked,terms:[...new Set($('batchTerms').value.split('\n').map(t=>t.trim()).filter(Boolean))]}}
 function batchPath(path,extra={}){return path+'?'+new URLSearchParams({session:batchSession,...extra})}
 function renderBatch(){
  $('batchRows').replaceChildren();
@@ -152,9 +152,10 @@ $('sizeProfile').addEventListener('change',()=>controls());
 // Text for agents (.md): knowledge files with page markers ("--- MV Seite 13 ---").
 function sizeLabel(bytes){return bytes<1024*1024?`${Math.max(1,Math.round(bytes/1024))} KB`:`${(bytes/1024/1024).toFixed(2)} MB`}
 async function downloadTextFiles(files,zipName){
- if(files.length===1)downloadBlob(new Blob([files[0].text],{type:'text/markdown;charset=utf-8'}),files[0].name);
+ if(files.length===1)downloadBlob(new Blob([files[0].text],{type:/\.json$/i.test(files[0].name)?'application/json;charset=utf-8':'text/markdown;charset=utf-8'}),files[0].name);
  else downloadBlob(await(await api('/text/zip',{files})).blob(),zipName);
 }
+$('textFormat').onchange=()=>{$('textExport').textContent={md:'Text für Agenten speichern (.md)',json:'Text für Agenten speichern (.json)',both:'Text für Agenten speichern (.md + .json)'}[$('textFormat').value]};
 $('textExport').onclick=()=>run(async()=>{
  if(editSelection||searchPending||Object.values(preview).some(rs=>rs.length))throw Error('Offene Textänderungen / gelbe Suchtreffer zuerst übernehmen oder verwerfen.');
  assertReviewed();
@@ -164,7 +165,7 @@ $('textExport').onclick=()=>run(async()=>{
   update();let timer=setInterval(update,1000);
   try{await api('/ocr',{page:p,dpi,skip_existing:true})}catch(e){throw Error(`Seite ${p+1}: ${e.message}`)}finally{clearInterval(timer)}
  }
- let result=await(await api('/text',{name:baseName+'.pdf',title:$('textTitle').value,code:$('textCode').value,dpi,marks,edits,...reviewPayload()})).json();
+ let result=await(await api('/text',{name:baseName+'.pdf',title:$('textTitle').value,code:$('textCode').value,format:$('textFormat').value,dpi,marks,edits,...reviewPayload()})).json();
  await downloadTextFiles(result.files,baseName+'-Text.zip');
  let characters=result.files.reduce((n,f)=>n+f.text.length,0);
  let message=`Text gespeichert: ${characters.toLocaleString('de-DE')} Zeichen · ${result.files.length} ${result.files.length===1?'Datei':'Teile (ZIP)'} · ${result.pages} Seiten${result.ocr_pages.length?` · ${result.ocr_pages.length} per OCR`:''}${result.empty_pages.length?` · kein Text erkannt: Seite ${result.empty_pages.join(', ')}`:''}.`;
