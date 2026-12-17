@@ -82,6 +82,26 @@ Quelle: Mietvertrag Müller.pdf · Seiten: 18 · Export: 14.12.2026 · OCR-Seite
 
 OCR kann Zeichen verwechseln (Beträge, Daten, Umlaute): wichtige Angaben im Original prüfen. Tabellen werden als Fließtext ausgegeben; Bilder, Unterschriften und Layout nicht.
 
+### JSON-Export (.json)
+
+Derselbe Text wie in der .md, aber strukturiert für Programme und Agenten, die JSON einlesen. Einzeldatei: Reiter „Speichern“ → „Text für Agenten“ → **Format** „JSON (.json)“ oder „Beides“. Zusammenführen pro Mieter: Auswahl **Format** über der Tabelle. Stapel: „Zusätzlich JSON je Datei“ (mit „Alle Dateien des Stapels in eine .md“ entsteht auch eine gemeinsame .json).
+
+```json
+{
+  "format": "pdf-werkzeug/text", "version": 1,
+  "titel": "Mieter: Müller", "export": "2026-12-17",
+  "quelle": ["Mietvertrag.pdf", "Nachtrag 1.pdf"], "seiten_gesamt": 20, "ocr_seiten_gesamt": 2,
+  "hinweise": {"geschwaerzt": "[geschwärzt]", "zitat": "<kuerzel> Seite <n>, z. B. „§ 14.3 MV, S. 13“"},
+  "dokumente": [
+    {"titel": "Mietvertrag", "datei": "Mietvertrag.pdf", "kuerzel": "MV", "fehler": null,
+     "seitenzahl": 18, "ocr_seiten": [17, 18], "seiten_ohne_text": [],
+     "seiten": [{"seite": 13, "marke": "MV Seite 13", "ocr": false, "absaetze": ["14.3 Der Mieter trägt …"]}]}
+  ]
+}
+```
+
+Gleiche Regeln wie bei der .md (Schwärzungen als `[geschwärzt]`, Kopf-/Fußzeilen entfernt, Silbentrennung zusammengeführt). Seiten ohne Text haben `"absaetze": []`; nicht lesbare Dateien stehen mit `"fehler"` und leeren `"seiten"` im Ergebnis. JSON wird **nicht** geteilt: immer eine Datei, UTF-8.
+
 ### Mietverträge pro Mieter zusammenführen
 
 Für viele Verträge in verschiedenen Ordnern (z. B. Mietvertrag + Nachtrag 1 + Nachtrag 2 je Mieter) oben den Bereich „Zusammenführen“ öffnen:

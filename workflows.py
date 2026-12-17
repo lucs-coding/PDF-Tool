@@ -157,13 +157,13 @@ def validate_options(options):
         raise ValueError('Ungültige Qualität')
     if not isinstance(terms,list) or len(terms)>100 or any(not isinstance(t,str) or not t.strip() or len(t)>200 for t in terms):
         raise ValueError('Maximal 100 Suchbegriffe mit je 200 Zeichen')
-    if any(type(options.get(k,True)) is not bool for k in ('skip_existing','markdown','merge_markdown')):
+    if any(type(options.get(k,True)) is not bool for k in ('skip_existing','markdown','merge_markdown','json')):
         raise ValueError('Ungültige Texterkennungseinstellung')
     merge_title = options.get('merge_title','')
     if not isinstance(merge_title,str) or len(merge_title)>200:
         raise ValueError('Titel: maximal 200 Zeichen')
     return {'profile':profile,'dpi':dpi,'terms':list(dict.fromkeys(t.strip() for t in terms)), 'skip_existing':options.get('skip_existing',True),
-            'markdown':options.get('markdown',False),'merge_markdown':options.get('merge_markdown',False),'merge_title':merge_title.strip()}
+            'markdown':options.get('markdown',False),'merge_markdown':options.get('merge_markdown',False),'json':options.get('json',False),'merge_title':merge_title.strip()}
 
 
 def preferences_read():
@@ -185,7 +185,7 @@ def validate_preferences(data):
             raise ValueError('Doppelte Vorlage oder ungültiger Exportmodus')
         seen.add(name)
         options = validate_options(item)
-        for key in ('markdown','merge_markdown','merge_title'):
+        for key in ('markdown','merge_markdown','json','merge_title'):
             if key not in item:
                 options.pop(key)  # older presets stay unchanged
         result.append(dict(options,name=name,export_mode=item.get('export_mode','ocr')))
@@ -340,7 +340,7 @@ class BatchSession:
             target = self.root/(self.key+'.pdf')
             self.out.save(target,garbage=4,deflate=True)
             record['output_bytes'] = target.stat().st_size
-            if self.options.get('markdown') or self.options.get('merge_markdown'):
+            if self.options.get('markdown') or self.options.get('merge_markdown') or self.options.get('json'):
                 # Text for agents from the finished output: redactions and
                 # replacements are applied, scans carry their new OCR layer.
                 import textexport
@@ -374,6 +374,11 @@ class BatchSession:
             title = self.options.get('merge_title') or 'Zusammengeführte Dokumente'
             parts = textexport.build(docs, title)
             files.extend(zip(textexport.part_names(safe_name(title), len(parts)), parts))
+        for doc in docs if self.options.get('json') else []:
+            files.append((Path(doc['name']).stem+'.json', textexport.build_json([doc], doc['title'])))
+        if self.options.get('json') and self.options.get('merge_markdown') and docs:
+            title = self.options.get('merge_title') or 'Zusammengeführte Dokumente'
+            files.append((safe_name(title)+'.json', textexport.build_json(docs, title)))
         return files
 
     def archive(self, order=None):

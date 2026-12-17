@@ -74,6 +74,44 @@ class TextExportTests(unittest.TestCase):
         self.assertNotIn('\r', text)
         self.assertLess(len(text.encode()), len(source) / 5)
 
+    def test_json_export(self):
+        self.post('/load', contract(4, scan_last=False), True)
+        marks = json.loads(self.post('/search', {'term': 'Alice'}))
+        files = self.text(name='Mietvertrag.pdf', code='MV', format='json', marks=marks, reviewed_pages=list(range(4)))['files']
+        self.assertEqual([f['name'] for f in files], ['Mietvertrag.json'])
+        data = json.loads(files[0]['text'])
+        self.assertEqual((data['format'], data['version'], data['titel']), ('pdf-werkzeug/text', 1, 'Mietvertrag'))
+        self.assertEqual((data['quelle'], data['seiten_gesamt'], data['ocr_seiten_gesamt']), (['Mietvertrag.pdf'], 4, 0))
+        doc = data['dokumente'][0]
+        self.assertEqual((doc['kuerzel'], doc['seitenzahl'], doc['fehler'], doc['seiten_ohne_text']), ('MV', 4, None, []))
+        page = doc['seiten'][2]
+        self.assertEqual((page['seite'], page['marke'], page['ocr']), (3, 'MV Seite 3', False))
+        self.assertEqual(page['absaetze'][0], '§ 3 Abschnitt 3')
+        self.assertIn('(1) Die Grundmiete beträgt 850,00 EUR.', page['absaetze'])
+        text = files[0]['text']
+        self.assertNotIn('Alice', text)
+        self.assertIn('[geschwärzt]', text)
+        self.assertNotIn('Hausverwaltung', text)
+        both = self.text(name='Mietvertrag.pdf', format='both', marks=marks, reviewed_pages=list(range(4)))['files']
+        self.assertEqual([f['name'] for f in both], ['Mietvertrag.md', 'Mietvertrag.json'])
+        with self.assertRaises(urllib.error.HTTPError):
+            self.text(name='x.pdf', format='xml')
+
+    def test_json_tenant_zip(self):
+        data = json.loads(self.post('/text/file', contract(2), True, {'X-Options': urllib.parse.quote(json.dumps({'dpi': 200}))}))
+        zipped = self.post('/text/zip', {'format': 'json', 'groups': [{'name': 'Müller', 'documents': [
+            dict(data, name='MV.pdf', code='MV'), dict(data, name='Nachtrag 1.pdf', code='NT1'), {'name': 'Anlage.pdf', 'error': 'PDF ist passwortgeschützt'}]}]})
+        with zipfile.ZipFile(io.BytesIO(zipped)) as z:
+            self.assertEqual(z.namelist(), ['Müller.json', '_Übersicht.md'])
+            mueller = json.loads(z.read('Müller.json'))
+        self.assertEqual(mueller['titel'], 'Mieter: Müller')
+        self.assertEqual([d['kuerzel'] for d in mueller['dokumente'][:2]], ['MV', 'NT1'])
+        self.assertEqual(mueller['dokumente'][1]['seiten'][1]['marke'], 'NT1 Seite 2')
+        self.assertEqual(mueller['dokumente'][2]['fehler'], 'PDF ist passwortgeschützt')
+        both = self.post('/text/zip', {'format': 'both', 'groups': [{'name': 'Müller', 'documents': [dict(data, name='MV.pdf')]}]})
+        with zipfile.ZipFile(io.BytesIO(both)) as z:
+            self.assertEqual(z.namelist(), ['Müller.md', 'Müller.json', '_Übersicht.md'])
+
     def test_title_field(self):
         self.post('/load', contract(1), True)
         text = self.text(name='x.pdf', title='Mieter Müller – Mietvertrag')['files'][0]['text']

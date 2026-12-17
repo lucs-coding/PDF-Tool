@@ -216,6 +216,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(merged.index('--- MV Seite 1 ---'),merged.index('--- NT1 Seite 1 ---'))
         self.assertIn('md_zeichen;md_teile',report)
 
+    def test_batch_json_per_file_and_merged(self):
+        session=self.new_batch(profile='compact',skip_existing=True,markdown=False,merge_markdown=True,json=True,merge_title='Mieter Müller')
+        for key,code,name in (('a','MV','Mietvertrag.pdf'),('b','NT1','Nachtrag 1.pdf')):
+            meta=json.loads(self.batch(session,'load',self.fixture(),id=key,name=name))
+            self.batch(session,'prepare',{'mode':'export','marks':{},'reviewed_pages':[],'text':{'code':code}})
+            for _ in range(meta['pages']):
+                self.batch(session,'step')
+            self.batch(session,'finish')
+        with zipfile.ZipFile(io.BytesIO(self.batch(session,'zip',{'order':['a','b']}))) as z:
+            names=[n for n in z.namelist() if n.startswith('Text für Agenten/')]
+            self.assertEqual(sorted(names),sorted(['Text für Agenten/'+n for n in ('Mieter Müller.md','Mietvertrag.json','Nachtrag 1.json','Mieter Müller.json')]))
+            merged=json.loads(z.read('Text für Agenten/Mieter Müller.json'))
+            single=json.loads(z.read('Text für Agenten/Nachtrag 1.json'))
+        self.assertEqual([d['kuerzel'] for d in merged['dokumente']],['MV','NT1'])
+        self.assertEqual(single['dokumente'][0]['seiten'][0]['marke'],'NT1 Seite 1')
+
     def test_batch_markdown_redactions_short_text_and_merge_only(self):
         session=self.new_batch(profile='standard',skip_existing=True,markdown=False,merge_markdown=True)
         meta=json.loads(self.batch(session,'load',self.fixture(),id='a',name='Vertrag.pdf'))

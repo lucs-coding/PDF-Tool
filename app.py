@@ -276,11 +276,24 @@ def text_documents(documents):
         result.append({'name': name, 'title': title, 'code': textexport.valid_code(d.get('code') or textexport.doc_code(i)), 'pages': pages, 'ocr_pages': ocr})
     return result
 
-def text_files(documents, title, stem):
-    parts = textexport.build(documents, title)
-    return [{'name': n, 'text': t} for n, t in zip(textexport.part_names(stem, len(parts)), parts)]
+TEXT_FORMATS = ('md', 'json', 'both')
 
-def group_files(groups):
+def text_format(value):
+    value = value or 'md'
+    if value not in TEXT_FORMATS:
+        raise ValueError('Ungültiges Textformat')
+    return value
+
+def text_files(documents, title, stem, fmt='md'):
+    files = []
+    if fmt in ('md', 'both'):
+        parts = textexport.build(documents, title)
+        files += [{'name': n, 'text': t} for n, t in zip(textexport.part_names(stem, len(parts)), parts)]
+    if fmt in ('json', 'both'):
+        files.append({'name': f'{stem}.json', 'text': textexport.build_json(documents, title)})
+    return files
+
+def group_files(groups, fmt='md'):
     if not isinstance(groups, list) or not groups or len(groups) > 300:
         raise ValueError('Keine Gruppen zum Zusammenführen')
     files, checked = [], []
@@ -290,7 +303,7 @@ def group_files(groups):
         name = re.sub(r'[\\/]', '-', str(group.get('name') or 'Ohne Gruppe'))[:120]
         docs = text_documents(group.get('documents'))
         checked.append({'name': name, 'documents': docs})
-        files.extend(text_files(docs, f'Mieter: {name}', name))
+        files.extend(text_files(docs, f'Mieter: {name}', name, fmt))
     files.append({'name': '_Übersicht.md', 'text': textexport.overview(checked)})
     return files
 
@@ -304,7 +317,7 @@ def text_zip(files):
                 raise ValueError('Ungültiger Textinhalt')
             name = wf.safe_name(item.get('name') or 'Dokument.md')
             stem, dot, ext = name.rpartition('.')
-            if not dot or ext.lower() != 'md':
+            if not dot or ext.lower() not in ('md', 'json'):
                 stem, ext = name, 'md'
             candidate, number = f'{stem}.{ext}', 2
             while candidate.casefold() in used:
@@ -479,11 +492,11 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/text/build':
                 request = json.loads(raw)
                 docs = text_documents(request.get('documents'))
-                files = text_files(docs, text_title(request.get('title'), docs[0]['title']), text_stem(request.get('stem') or docs[0]['name']))
+                files = text_files(docs, text_title(request.get('title'), docs[0]['title']), text_stem(request.get('stem') or docs[0]['name']), text_format(request.get('format')))
                 return self.reply(json.dumps({'files': files}).encode())
             if route == '/text/zip':
                 request = json.loads(raw)
-                files = group_files(request['groups']) if 'groups' in request else request.get('files')
+                files = group_files(request['groups'], text_format(request.get('format'))) if 'groups' in request else request.get('files')
                 return self.reply(text_zip(files), 'application/zip')
             if self.path == '/load':
                 doc = fitz.open(stream=raw, filetype='pdf')
@@ -614,7 +627,7 @@ class Handler(BaseHTTPRequestHandler):
                 stem = text_stem(req.get('name'))
                 data = textexport.extract(DOCUMENT, lambda n: ocr_textpage(n, dpi).extractWORDS(), req.get('marks', {}), edits, write_edits)
                 doc = {'name': stem + '.pdf', 'title': stem, 'code': textexport.valid_code(req.get('code') or 'MV'), **data}
-                files = text_files([doc], text_title(req.get('title'), stem), stem)
+                files = text_files([doc], text_title(req.get('title'), stem), stem, text_format(req.get('format')))
                 return self.reply(json.dumps({'files': files, 'pages': len(data['pages']), 'ocr_pages': data['ocr_pages'], 'empty_pages': [n for n, t in enumerate(data['pages'], 1) if not t]}).encode())
             if self.path == '/export':
                 require_review(req)

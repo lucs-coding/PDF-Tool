@@ -7,6 +7,7 @@ Every page starts with a marker like "--- MV Seite 13 ---" so agents can cite
 paragraph and page. Long exports are split at page boundaries.
 """
 import re
+import json
 import datetime
 import unicodedata
 from collections import Counter
@@ -311,3 +312,39 @@ def overview(groups):
                     info += f' · {NO_TEXT}: Seite {compact_ranges(empty)}'
             out.append(f'- {d["name"]}: {info}')
     return '\n'.join(out) + '\n'
+
+
+JSON_FORMAT = 'pdf-werkzeug/text'
+JSON_VERSION = 1
+
+
+def build_json(documents, title, date=None):
+    """Structured export (.json) of the same text as build().
+
+    One file, never split: pages keep their number and citation mark
+    ("MV Seite 13"), so tools can cite paragraph and page like the .md.
+    documents: same shape as for build(). Returns the JSON text (UTF-8, LF).
+    """
+    date = date or datetime.date.today().isoformat()
+    docs = []
+    for i, d in enumerate(documents):
+        if d.get('error'):
+            docs.append({'titel': d['title'], 'datei': d['name'], 'fehler': d['error'], 'seiten': []})
+            continue
+        code = valid_code(d.get('code'))
+        ocr = set(d.get('ocr_pages', []))
+        pages = [{'seite': n, 'marke': f'{code} Seite {n}', 'ocr': n in ocr,
+                  'absaetze': text.split('\n\n') if text else []}
+                 for n, text in enumerate(d['pages'], 1)]
+        docs.append({'titel': d['title'], 'datei': d['name'], 'kuerzel': code, 'fehler': None,
+                      'seitenzahl': len(pages), 'ocr_seiten': sorted(ocr),
+                      'seiten_ohne_text': [p['seite'] for p in pages if not p['absaetze']], 'seiten': pages})
+    data = {
+        'format': JSON_FORMAT, 'version': JSON_VERSION, 'titel': title, 'export': date,
+        'quelle': [d['name'] for d in documents],
+        'seiten_gesamt': sum(len(d.get('pages', [])) for d in documents),
+        'ocr_seiten_gesamt': sum(len(d.get('ocr_pages', [])) for d in documents),
+        'hinweise': {'geschwaerzt': REDACTED, 'zitat': '<kuerzel> Seite <n>, z. B. „§ 14.3 MV, S. 13“'},
+        'dokumente': docs,
+    }
+    return json.dumps(data, ensure_ascii=False, indent=2) + '\n'
